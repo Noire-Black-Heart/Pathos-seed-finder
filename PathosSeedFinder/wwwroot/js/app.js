@@ -14,6 +14,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function getTileUrl(name) {
     if (!name) return '';
+    if (typeof window.__pathosGetTileUrl === 'function') {
+      return window.__pathosGetTileUrl(name, currentTileset);
+    }
     return `/api/tile?name=${encodeURIComponent(name)}&tileset=${encodeURIComponent(currentTileset)}`;
   }
 
@@ -31,6 +34,14 @@ document.addEventListener('DOMContentLoaded', () => {
   async function applyTilesetChange(newTileset, shouldPersist = false) {
     if (!newTileset) return;
     currentTileset = newTileset;
+
+    if (typeof window.__pathosEnsureTileset === 'function') {
+      try {
+        await window.__pathosEnsureTileset(newTileset);
+      } catch (err) {
+        console.warn('Failed to preload tileset in web mode:', err);
+      }
+    }
 
     // 1. Sync Map Toolbar Dropdown
     if (mapTilesetSelect && mapTilesetSelect.value !== newTileset) {

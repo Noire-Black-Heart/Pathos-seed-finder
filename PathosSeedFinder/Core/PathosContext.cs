@@ -188,6 +188,19 @@ namespace PathosSeedFinder.Core
             return new PathosContext(path, alc);
         }
 
+        public static PathosContext InitializeInBrowser(byte[] codexBytes, string? dictText = null)
+        {
+            lock (initLock)
+            {
+                var asmOfficial = Assembly.Load("PathosOfficial");
+                var asmEngine = Assembly.Load("PathosEngine");
+                using var codexStream = new MemoryStream(codexBytes, writable: false);
+                var ctx = new PathosContext(asmOfficial, asmEngine, codexStream, dictText);
+                instance = ctx;
+                return ctx;
+            }
+        }
+
         private static Type SafeGetType(Assembly asm, string typeName)
         {
             try
@@ -221,6 +234,16 @@ namespace PathosSeedFinder.Core
             return m;
         }
 
+        private PathosContext(Assembly asmOfficial, Assembly asmEngine, Stream codexStream, string? dictText)
+        {
+            InstallationPath = "WebAssembly";
+            if (!string.IsNullOrWhiteSpace(dictText))
+            {
+                Translations.LoadFromText(dictText);
+            }
+            InitializeFromAssemblies(asmOfficial, asmEngine, codexStream);
+        }
+
         public PathosContext(string path, AssemblyLoadContext? alc = null)
         {
             InstallationPath = path;
@@ -249,6 +272,19 @@ namespace PathosSeedFinder.Core
                 throw new InvalidOperationException($"加载游戏程序集失败: {ex.Message}", ex);
             }
 
+            // Load Codex
+            string codexPath = Path.Combine(InstallationPath, "Assets", "Pathos.Codex");
+            if (!File.Exists(codexPath))
+            {
+                throw new FileNotFoundException($"未能找到 Pathos.Codex: {codexPath}");
+            }
+
+            using var codexStream = File.OpenRead(codexPath);
+            InitializeFromAssemblies(asmOfficial, asmEngine, codexStream);
+        }
+
+        private void InitializeFromAssemblies(Assembly asmOfficial, Assembly asmEngine, Stream codexStream)
+        {
             var v = asmEngine.GetName().Version;
             GameVersion = v != null ? $"v{v.Major}.{v.Minor}.{v.Build}" : "未知版本";
 
@@ -266,14 +302,6 @@ namespace PathosSeedFinder.Core
             commitShuffleMethod = SafeGetMethod(AdventureType, "CommitShuffle", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
             reverseShuffleMethod = SafeGetMethod(AdventureType, "ReverseShuffle", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
 
-            // Load Codex
-            string codexPath = Path.Combine(InstallationPath, "Assets", "Pathos.Codex");
-            if (!File.Exists(codexPath))
-            {
-                throw new FileNotFoundException($"未能找到 Pathos.Codex: {codexPath}");
-            }
-
-            using var codexStream = File.OpenRead(codexPath);
             Campaign = Activator.CreateInstance(campaignType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, new object[] { codexStream }, null)
                 ?? throw new InvalidOperationException("无法初始化 Pathos 官方战役对象 (OfficialCampaign)！");
 

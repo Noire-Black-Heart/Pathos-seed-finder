@@ -40,7 +40,21 @@ namespace PathosSeedFinder.Core
             if (!File.Exists(dictPath))
                 return;
 
-            foreach (var line in File.ReadLines(dictPath))
+            LoadLines(File.ReadLines(dictPath));
+        }
+
+        public void LoadFromText(string? dictContent)
+        {
+            if (string.IsNullOrWhiteSpace(dictContent))
+                return;
+
+            var lines = dictContent.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None);
+            LoadLines(lines);
+        }
+
+        private void LoadLines(IEnumerable<string> lines)
+        {
+            foreach (var line in lines)
             {
                 if (string.IsNullOrWhiteSpace(line)) continue;
                 var parts = line.Split(',', 3);

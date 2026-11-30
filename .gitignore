@@ -15,3 +15,13 @@ fatal_crash.log
 
 ## 种子分析生成的导出文件
 Seed_Analysis_*.md
+
+## WebAssembly 自动生成的静态目录与打包产物（不含游戏资产入库）
+PathosSeedFinder.WebWasm/wwwroot/
+dist/
+dist-wasm/
+.ci-pathos/
+__pycache__/
+*.pyc
+
+

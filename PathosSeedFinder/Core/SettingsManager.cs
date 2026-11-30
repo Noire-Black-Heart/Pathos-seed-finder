@@ -15,6 +15,7 @@ namespace PathosSeedFinder.Core
     public static class SettingsManager
     {
         private static readonly string ConfigFileName = "config.json";
+        private static AppSettings? _browserSettings;
 
         public static string GetConfigFilePath()
         {
@@ -32,6 +33,16 @@ namespace PathosSeedFinder.Core
 
         public static AppSettings Load()
         {
+            if (OperatingSystem.IsBrowser())
+            {
+                return _browserSettings ??= new AppSettings
+                {
+                    PathosDirectory = "WebAssembly",
+                    Tileset = "sonyvanda",
+                    Language = "zh"
+                };
+            }
+
             string path = GetConfigFilePath();
             if (File.Exists(path))
             {
@@ -61,6 +72,12 @@ namespace PathosSeedFinder.Core
 
         public static void Save(AppSettings settings)
         {
+            if (OperatingSystem.IsBrowser())
+            {
+                _browserSettings = settings;
+                return;
+            }
+
             string path = GetConfigFilePath();
             try
             {

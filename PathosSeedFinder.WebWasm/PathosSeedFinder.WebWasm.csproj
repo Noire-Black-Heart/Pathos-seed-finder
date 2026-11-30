@@ -1,0 +1,66 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+
+  <PropertyGroup>
+    <!-- Keep 'PathosSyntaxTest' to match [InternalsVisibleTo("PathosSyntaxTest")] inside PathosEngine.dll -->
+    <AssemblyName>PathosSyntaxTest</AssemblyName>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>PathosSeedFinder.WebWasm</RootNamespace>
+    <!-- Partial trimming keeps all Pathos/DLR dynamic members while stripping unused BCL assemblies -->
+    <PublishTrimmed>true</PublishTrimmed>
+    <TrimMode>partial</TrimMode>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <WasmEnableSIMD>true</WasmEnableSIMD>
+    <WasmFingerprintAssets>false</WasmFingerprintAssets>
+    <OverrideHtmlAssetPlaceholders>false</OverrideHtmlAssetPlaceholders>
+    <NoWarn>$(NoWarn);MSB3277;CS8600;CS8602;CS8604;CA1416;IL2026;IL2060;IL2062;IL2067;IL2070;IL2072;IL2075;IL2104</NoWarn>
+    <PathosDir Condition="'$(PathosDir)' == ''">G:\games\Pathos</PathosDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <TrimmerRootAssembly Include="PathosSyntaxTest" />
+    <TrimmerRootAssembly Include="PathosEngine" />
+    <TrimmerRootAssembly Include="PathosOfficial" />
+    <TrimmerRootAssembly Include="PathosLibrary" />
+    <TrimmerRootAssembly Include="Inv.Library" />
+    <TrimmerRootAssembly Include="Microsoft.CSharp" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Inv.Library">
+      <HintPath>$(PathosDir)\Inv.Library.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="PathosLibrary">
+      <HintPath>$(PathosDir)\PathosLibrary.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="PathosEngine">
+      <HintPath>$(PathosDir)\PathosEngine.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="PathosOfficial">
+      <HintPath>$(PathosDir)\PathosOfficial.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\PathosSeedFinder\Core\MapModels.cs" Link="Core\MapModels.cs" />
+    <Compile Include="..\PathosSeedFinder\Core\MapService.cs" Link="Core\MapService.cs" />
+    <Compile Include="..\PathosSeedFinder\Core\PathosContext.cs" Link="Core\PathosContext.cs" />
+    <Compile Include="..\PathosSeedFinder\Core\SeedAnalyzer.cs" Link="Core\SeedAnalyzer.cs" />
+    <Compile Include="..\PathosSeedFinder\Core\SeedFilter.cs" Link="Core\SeedFilter.cs" />
+    <Compile Include="..\PathosSeedFinder\Core\SeedModels.cs" Link="Core\SeedModels.cs" />
+    <Compile Include="..\PathosSeedFinder\Core\SettingsManager.cs" Link="Core\SettingsManager.cs" />
+    <Compile Include="..\PathosSeedFinder\Core\SteppedSeedEvaluator.cs" Link="Core\SteppedSeedEvaluator.cs" />
+    <Compile Include="..\PathosSeedFinder\Core\TileService.cs" Link="Core\TileService.cs" />
+    <Compile Include="..\PathosSeedFinder\Core\TranslationManager.cs" Link="Core\TranslationManager.cs" />
+    <Compile Include="..\PathosSeedFinder\Core\WorkerPool.cs" Link="Core\WorkerPool.cs" />
+    <Compile Include="..\PathosSeedFinder\UI\ConsoleFormatter.cs" Link="UI\ConsoleFormatter.cs" />
+  </ItemGroup>
+
+</Project>
