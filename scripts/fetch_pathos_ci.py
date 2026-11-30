@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """
-Downloads the official Pathos Windows installer (PathosSetup.exe) at CI build time
+Downloads an official Pathos Windows installer (PathosSetup.exe) at CI build time
 and extracts only the engine DLLs and data assets needed to publish PathosSeedFinder.WebWasm.
+Supports both the Global PC channel (Dropbox) and China Mainland PC channel (Tencent COS).
 Nothing extracted here is committed to Git.
 """
 import argparse
+import email.utils
 import html
+import json
 import os
 import re
 import shutil
@@ -13,8 +16,11 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
+from datetime import datetime, timezone
 
 OFFICIAL_SITE = "https://pathos-game.onrender.com/"
+FALLBACK_CHINA_URL = "https://2-1256858229.file.myqcloud.com/PathosSetup.exe"
+
 REQUIRED_DLLS = [
     "Inv.Library.dll",
     "PathosLibrary.dll",
@@ -30,27 +36,53 @@ OPTIONAL_ASSETS = [
     "zh-Simplified.Dictionary",
     "classic.Atlas",
     "geoduck.Atlas",
+    "absurd.Atlas",
 ]
 
 
-def find_installer_url():
+def find_installer_urls():
     req = urllib.request.Request(OFFICIAL_SITE, headers={"User-Agent": "PathosSeedFinder-CI/1.0"})
     with urllib.request.urlopen(req, timeout=30) as resp:
         page = resp.read().decode("utf-8", errors="replace")
 
-    match = re.search(r'href=["\'](https://[^"\']*PathosSetup\.exe[^"\']*)["\']', page, re.IGNORECASE)
-    if not match:
-        raise RuntimeError(f"Could not locate PathosSetup.exe download link on {OFFICIAL_SITE}")
-    return html.unescape(match.group(1))
+    links = [
+        html.unescape(m.group(1))
+        for m in re.finditer(r'href=["\'](https://[^"\']*PathosSetup\.exe[^"\']*)["\']', page, re.IGNORECASE)
+    ]
+
+    global_url = None
+    china_url = None
+    for url in links:
+        lower = url.lower()
+        if "myqcloud.com" in lower or "china" in lower:
+            if not china_url:
+                china_url = url
+        else:
+            if not global_url:
+                global_url = url
+
+    if not china_url:
+        china_url = FALLBACK_CHINA_URL
+
+    return global_url, china_url
 
 
 def download_file(url, dest):
     print(f"Downloading official Pathos installer from: {url}", flush=True)
     req = urllib.request.Request(url, headers={"User-Agent": "PathosSeedFinder-CI/1.0"})
-    with urllib.request.urlopen(req, timeout=180) as resp, open(dest, "wb") as out:
+    last_modified = ""
+    with urllib.request.urlopen(req, timeout=240) as resp, open(dest, "wb") as out:
+        lm = resp.headers.get("Last-Modified")
+        if lm:
+            try:
+                dt = email.utils.parsedate_to_datetime(lm)
+                last_modified = dt.astimezone(timezone.utc).strftime("%Y-%m-%d")
+            except Exception:
+                last_modified = lm
         shutil.copyfileobj(resp, out)
     size_mb = os.path.getsize(dest) / (1024 * 1024)
-    print(f"Downloaded {size_mb:.1f} MB to {dest}", flush=True)
+    print(f"Downloaded {size_mb:.1f} MB to {dest} (Last-Modified: {last_modified or 'unknown'})", flush=True)
+    return last_modified
 
 
 def find_innounp():
@@ -91,7 +123,6 @@ def extract_installer(exe_path, extract_dir):
             ],
             check=True,
         )
-        # Ensure PathosGame.exe didn't auto-launch as a post-install step
         subprocess.run(
             ["taskkill", "/F", "/IM", "PathosGame.exe"],
             stdout=subprocess.DEVNULL,
@@ -99,7 +130,7 @@ def extract_installer(exe_path, extract_dir):
         )
         return
 
-    # 3. Linux/macOS fallback: innoextract (requires modern build supporting Inno Setup 6.4+)
+    # 3. Linux/macOS fallback: innoextract
     innoextract = shutil.which("innoextract")
     if innoextract:
         print(f"Extracting with innoextract: {innoextract}", flush=True)
@@ -119,23 +150,37 @@ def index_extracted_files(extract_dir):
     return found
 
 
+def detect_build_date(file_path, fallback_date=""):
+    if fallback_date:
+        return fallback_date
+    try:
+        ts = os.path.getmtime(file_path)
+        return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d")
+    except Exception:
+        return ""
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", required=True, help="Destination directory for extracted Pathos DLLs and Assets/")
+    parser.add_argument("--channel", choices=["global", "china"], default="global", help="Official download channel")
     args = parser.parse_args()
 
     out_dir = os.path.abspath(args.out)
     assets_out = os.path.join(out_dir, "Assets")
     os.makedirs(assets_out, exist_ok=True)
 
-    url = find_installer_url()
+    global_url, china_url = find_installer_urls()
+    url = global_url if args.channel == "global" else china_url
+    if not url:
+        raise RuntimeError(f"Could not locate PathosSetup.exe download link for channel '{args.channel}' on {OFFICIAL_SITE}")
 
-    with tempfile.TemporaryDirectory(prefix="pathos-ci-", ignore_cleanup_errors=True) as tmp:
+    with tempfile.TemporaryDirectory(prefix=f"pathos-ci-{args.channel}-", ignore_cleanup_errors=True) as tmp:
         exe_path = os.path.join(tmp, "PathosSetup.exe")
         extract_dir = os.path.join(tmp, "extracted")
         os.makedirs(extract_dir, exist_ok=True)
 
-        download_file(url, exe_path)
+        header_date = download_file(url, exe_path)
         extract_installer(exe_path, extract_dir)
         files = index_extracted_files(extract_dir)
 
@@ -144,22 +189,46 @@ def main():
             if not src:
                 raise FileNotFoundError(f"Required DLL not found in extracted installer: {dll}")
             shutil.copy2(src, os.path.join(out_dir, dll))
-            print(f"Copied DLL: {dll}", flush=True)
+            print(f"[{args.channel}] Copied DLL: {dll}", flush=True)
 
         for asset in REQUIRED_ASSETS:
             src = files.get(asset.lower())
             if not src:
                 raise FileNotFoundError(f"Required asset not found in extracted installer: {asset}")
             shutil.copy2(src, os.path.join(assets_out, asset))
-            print(f"Copied asset: {asset}", flush=True)
+            print(f"[{args.channel}] Copied asset: {asset}", flush=True)
 
         for asset in OPTIONAL_ASSETS:
             src = files.get(asset.lower())
             if src:
                 shutil.copy2(src, os.path.join(assets_out, asset))
-                print(f"Copied optional asset: {asset}", flush=True)
+                size_mb = os.path.getsize(src) / (1024 * 1024)
+                print(f"[{args.channel}] Copied optional asset: {asset} ({size_mb:.2f} MB)", flush=True)
 
-    print(f"Successfully prepared CI Pathos runtime at: {out_dir}", flush=True)
+        engine_src = files.get("pathosengine.dll")
+        codex_src = files.get("pathos.codex")
+        build_date = detect_build_date(engine_src or codex_src, fallback_date=header_date)
+
+        # If native Inno Setup /VERYSILENT was used, cleanly uninstall so a subsequent channel
+        # extraction on the same CI runner always honors its own /DIR= path.
+        if os.name == "nt":
+            unins = files.get("unins000.exe")
+            if unins and os.path.isfile(unins):
+                subprocess.run(
+                    [unins, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+
+        meta = {
+            "channel": args.channel,
+            "buildDate": build_date,
+            "sourceUrl": url,
+        }
+        with open(os.path.join(out_dir, "version-meta.json"), "w", encoding="utf-8") as mf:
+            json.dump(meta, mf, indent=2, ensure_ascii=False)
+
+    print(f"[{args.channel}] Successfully prepared CI Pathos runtime at: {out_dir} (date={build_date})", flush=True)
     return 0
 
 

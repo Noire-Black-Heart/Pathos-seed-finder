@@ -1,13 +1,18 @@
-// .NET 10 WebAssembly bridge for Pathos Seed Finder (GitHub Pages / Static Hosting)
+// .NET 10 WebAssembly bridge for Pathos Seed Finder (Multi-Version + Chunked Atlas Lazy Loading)
 const BASE_URL = new URL('../', import.meta.url);
 const origFetch = window.__pathosOrigFetch || window.fetch.bind(window);
 
 const STORAGE_TILESET_KEY = 'pathos_web_tileset';
 const STORAGE_LANG_KEY = 'pathos_seed_finder_lang';
-const ASSET_CACHE_NAME = 'pathos-seed-finder-assets-v1';
+const STORAGE_VERSION_KEY = 'pathos_web_version';
+const PENDING_SEED_KEY = 'pathos_web_pending_seed';
+const ASSET_CACHE_NAME = 'pathos-seed-finder-assets-v2';
 
 const tileBlobMaps = new Map(); // tileset -> Map<lowerName, blobUrl>
 const atlasLoadingPromises = new Map();
+let atlasManifest = null;
+let versionsManifest = null;
+let activeVersion = null;
 let atlasIndexNames = [];
 let codexBytesCache = null;
 let dictTextCache = '';
@@ -38,12 +43,16 @@ function setLoadingBanner(msgZh, msgEn, state = 'loading') {
     document.body.appendChild(banner);
   }
   if (state === 'done') {
+    banner.style.borderColor = 'rgba(16,185,129,0.5)';
     banner.innerHTML = `<span style="color:#10b981;">✅</span><span>${msg}</span>`;
-    setTimeout(() => banner.remove(), 2200);
+    setTimeout(() => {
+      if (banner && banner.parentNode) banner.remove();
+    }, 2200);
   } else if (state === 'error') {
     banner.style.borderColor = 'rgba(239,68,68,0.6)';
     banner.innerHTML = `<span style="color:#ef4444;">❌</span><span>${msg}</span>`;
   } else {
+    banner.style.borderColor = 'rgba(245,158,11,0.5)';
     banner.innerHTML = `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#f59e0b;animation:pulse 1s infinite;"></span><span>${msg}</span>`;
   }
 }
@@ -146,26 +155,77 @@ function parseAtlasBinary(arrayBuffer, indexNames) {
   return urlMap;
 }
 
-async function ensureTilesetLoaded(tileset) {
-  let set = (tileset || 'sonyvanda').trim().toLowerCase();
-  if (!['sonyvanda', 'classic', 'geoduck'].includes(set)) {
-    set = 'sonyvanda';
+function getAvailableTilesets() {
+  if (atlasManifest && atlasManifest.tilesets) {
+    return Object.keys(atlasManifest.tilesets);
   }
+  return ['sonyvanda', 'classic', 'geoduck', 'absurd'];
+}
+
+function normalizeTileset(tileset) {
+  const available = getAvailableTilesets();
+  const set = (tileset || 'sonyvanda').trim().toLowerCase();
+  if (available.includes(set)) return set;
+  return available.includes('sonyvanda') ? 'sonyvanda' : (available[0] || 'sonyvanda');
+}
+
+async function fetchAtlasBuffer(set) {
+  const entry = atlasManifest && atlasManifest.tilesets && atlasManifest.tilesets[set];
+  if (entry && Array.isArray(entry.parts) && entry.parts.length > 0) {
+    const sizeMb = entry.size ? ` (${(entry.size / (1024 * 1024)).toFixed(1)} MB)` : '';
+    setLoadingBanner(
+      `正在按需加载 ${set.toUpperCase()} 高清贴图包${sizeMb}...`,
+      `Loading ${set.toUpperCase()} tileset${sizeMb}...`,
+      'loading'
+    );
+    const partBuffers = await Promise.all(
+      entry.parts.map(async (partName) => {
+        const res = await cachedFetch(resolveAsset(`assets/${partName}`));
+        if (!res.ok) throw new Error(`Failed to fetch ${partName} (HTTP ${res.status})`);
+        return new Uint8Array(await res.arrayBuffer());
+      })
+    );
+    const totalLen = partBuffers.reduce((acc, b) => acc + b.byteLength, 0);
+    const combined = new Uint8Array(totalLen);
+    let offset = 0;
+    for (const part of partBuffers) {
+      combined.set(part, offset);
+      offset += part.byteLength;
+    }
+    return combined.buffer;
+  }
+
+  const fileName = (entry && entry.file) || `${set}.Atlas`;
+  const atlasRes = await cachedFetch(resolveAsset(`assets/${fileName}`));
+  if (!atlasRes.ok) throw new Error(`Failed to fetch ${fileName} (HTTP ${atlasRes.status})`);
+  return atlasRes.arrayBuffer();
+}
+
+async function ensureTilesetLoaded(tileset) {
+  const set = normalizeTileset(tileset);
   if (tileBlobMaps.has(set)) return tileBlobMaps.get(set);
   if (atlasLoadingPromises.has(set)) return atlasLoadingPromises.get(set);
 
+  const isChunked = Boolean(atlasManifest?.tilesets?.[set]?.parts);
+
   const p = (async () => {
     if (atlasIndexNames.length === 0) {
-      const idxRes = await cachedFetch(resolveAsset('assets/Atlas.Index'));
-      if (!idxRes.ok) throw new Error(`Failed to fetch Atlas.Index (${idxRes.status})`);
+      const idxFile = (atlasManifest && atlasManifest.indexFile) || 'Atlas.Index';
+      const idxRes = await cachedFetch(resolveAsset(`assets/${idxFile}`));
+      if (!idxRes.ok) throw new Error(`Failed to fetch ${idxFile} (${idxRes.status})`);
       const idxText = await idxRes.text();
       atlasIndexNames = idxText.split(/\r?\n/);
     }
-    const atlasRes = await cachedFetch(resolveAsset(`assets/${set}.Atlas`));
-    if (!atlasRes.ok) throw new Error(`Failed to fetch ${set}.Atlas (${atlasRes.status})`);
-    const buf = await atlasRes.arrayBuffer();
+    const buf = await fetchAtlasBuffer(set);
     const map = parseAtlasBinary(buf, atlasIndexNames);
     tileBlobMaps.set(set, map);
+    if (isChunked) {
+      setLoadingBanner(
+        `${set.toUpperCase()} 高清贴图包加载完成！`,
+        `${set.toUpperCase()} tileset ready!`,
+        'done'
+      );
+    }
     return map;
   })();
 
@@ -179,9 +239,7 @@ async function ensureTilesetLoaded(tileset) {
 
 function resolveTileUrl(glyphName, tileset) {
   if (!glyphName) return '';
-  let set = (tileset || localStorage.getItem(STORAGE_TILESET_KEY) || 'sonyvanda').trim().toLowerCase();
-  if (!['sonyvanda', 'classic', 'geoduck'].includes(set)) set = 'sonyvanda';
-
+  const set = normalizeTileset(tileset || localStorage.getItem(STORAGE_TILESET_KEY) || 'sonyvanda');
   const key = glyphName.trim().toLowerCase();
   const cleanKey = key.replace(/['’]/g, '').replace(/_/g, ' ').trim();
 
@@ -209,27 +267,115 @@ function jsonResponse(obj, status = 200) {
   });
 }
 
-function adaptWebModeUI() {
-  // Hide desktop-only folder browse button & absurd tileset (not bundled for fast static loading)
-  const browseBtn = document.getElementById('btn-settings-browse');
-  if (browseBtn) browseBtn.style.display = 'none';
-  const pathInput = document.getElementById('settings-path-input');
-  if (pathInput) {
-    pathInput.readOnly = true;
-    pathInput.classList.add('opacity-70');
-  }
-  const absurdRadio = document.querySelector('input[name="settings-tileset"][value="absurd"]');
-  if (absurdRadio) {
-    const label = absurdRadio.closest('label');
-    if (label) label.style.display = 'none';
-  }
-  const absurdOption = document.querySelector('#map-tileset-select option[value="absurd"]');
-  if (absurdOption) absurdOption.remove();
+function formatActiveVersionLabel(shortMode = false) {
+  if (!activeVersion) return gameVersion;
+  const en = isEnLang();
+  const base = shortMode
+    ? (en ? (activeVersion.shortEn || activeVersion.id) : (activeVersion.shortZh || activeVersion.id))
+    : (en ? (activeVersion.labelEn || activeVersion.id) : (activeVersion.labelZh || activeVersion.id));
+  const dateSuffix = activeVersion.buildDate ? ` (${activeVersion.buildDate})` : '';
+  return `${base}${dateSuffix}`;
+}
 
-  // Update badge to show WebAssembly mode
+function renderWebVersionPicker() {
+  const candidatesBox = document.getElementById('settings-candidates-box');
+  const pathInput = document.getElementById('settings-path-input');
+  const manualBox = pathInput ? pathInput.closest('div.space-y-2') : null;
+  if (manualBox) manualBox.style.display = 'none';
+
+  const versions = (versionsManifest && versionsManifest.versions) || [];
+  if (!candidatesBox || versions.length === 0) return;
+
+  const en = isEnLang();
+  const currentId = activeVersion ? activeVersion.id : versions[0].id;
+  const titleText = en
+    ? '🌐 Built-in Official Game Engine Version (Switch & Reload)'
+    : '🌐 内置官方游戏引擎版本 (选择后点击保存生效)';
+
+  candidatesBox.innerHTML = `
+    <label class="block text-xs font-semibold text-slate-400 uppercase flex items-center justify-between">
+      <span>${titleText}</span>
+      <span class="text-[11px] text-emerald-400 normal-case">${versions.length} ${en ? 'version(s)' : '个可用版本'}</span>
+    </label>
+    <div id="web-version-options" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+      ${versions.map((v) => {
+        const selected = v.id === currentId;
+        const icon = v.id === 'china' ? '🇨🇳' : '🌐';
+        const label = en ? v.labelEn : v.labelZh;
+        const dateBadge = v.buildDate || (en ? 'Built-in' : '内置版本');
+        const activeTag = selected
+          ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">${en ? 'Active' : '当前'}</span>`
+          : '';
+        return `
+          <label class="web-version-card flex flex-col gap-1 p-3 rounded-xl border ${selected ? 'border-amber-500 bg-amber-500/10' : 'border-surface-700 bg-surface-950/60 hover:border-brand-500'} cursor-pointer transition select-none">
+            <input type="radio" name="web-engine-version" value="${v.id}" ${selected ? 'checked' : ''} class="sr-only">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold text-slate-100">${icon} ${label}</span>
+              ${activeTag}
+            </div>
+            <div class="text-[11px] text-slate-400 font-mono">Build: ${dateBadge}</div>
+          </label>
+        `;
+      }).join('')}
+    </div>
+    <p class="text-[11px] text-slate-500">
+      ${en
+        ? 'Tip: Different official PC releases (Global vs China Mainland) may have slightly different dungeon RNG or Codex data. Switching versions will reload the browser engine.'
+        : '提示：官方国际 PC 版与中国大陆 PC 版发布时间不同步，地牢生成与数据可能存在差异；切换版本后页面会自动重新加载对应引擎。'}
+    </p>
+  `;
+
+  candidatesBox.querySelectorAll('input[name="web-engine-version"]').forEach((radio) => {
+    radio.addEventListener('change', () => {
+      candidatesBox.querySelectorAll('.web-version-card').forEach((card) => {
+        const input = card.querySelector('input');
+        if (input && input.checked) {
+          card.classList.remove('border-surface-700', 'bg-surface-950/60');
+          card.classList.add('border-amber-500', 'bg-amber-500/10');
+        } else {
+          card.classList.remove('border-amber-500', 'bg-amber-500/10');
+          card.classList.add('border-surface-700', 'bg-surface-950/60');
+        }
+      });
+    });
+  });
+}
+
+function adaptWebModeUI() {
+  const availableTilesets = getAvailableTilesets();
+  for (const name of ['sonyvanda', 'classic', 'geoduck', 'absurd']) {
+    const isAvail = availableTilesets.includes(name);
+    const radio = document.querySelector(`input[name="settings-tileset"][value="${name}"]`);
+    if (radio) {
+      const label = radio.closest('label');
+      if (label) label.style.display = isAvail ? '' : 'none';
+    }
+    const opt = document.querySelector(`#map-tileset-select option[value="${name}"]`);
+    if (opt && !isAvail) opt.remove();
+  }
+
   const badge = document.querySelector('header span.rounded-full');
   if (badge && badge.textContent.includes('WebGUI')) {
-    badge.textContent = 'WebWasm v1.0';
+    badge.textContent = 'WebWasm v1.1';
+  }
+
+  const subtitle = document.querySelector('#settings-modal p[data-i18n="settings.subtitle"]');
+  if (subtitle) {
+    subtitle.textContent = isEnLang()
+      ? 'Switch built-in official game engine versions, tileset packs, and interface language'
+      : '切换内置官方游戏引擎版本、高清贴图包与界面语言';
+  }
+
+  renderWebVersionPicker();
+
+  // Restore seed across version-switch reload if present
+  const pendingSeed = sessionStorage.getItem(PENDING_SEED_KEY);
+  if (pendingSeed) {
+    sessionStorage.removeItem(PENDING_SEED_KEY);
+    const seedInput = document.getElementById('seed-input');
+    if (seedInput) {
+      seedInput.value = pendingSeed;
+    }
   }
 }
 
@@ -297,7 +443,7 @@ function startFilterStream(apiUrl, emit, fail) {
   const totalCount = criteria.maxSearchCount;
   const prefix = criteria.seedPrefix || '#';
   const criteriaJson = JSON.stringify(criteria);
-  const tileset = localStorage.getItem(STORAGE_TILESET_KEY) || 'sonyvanda';
+  const tileset = normalizeTileset(localStorage.getItem(STORAGE_TILESET_KEY) || 'sonyvanda');
   const language = localStorage.getItem(STORAGE_LANG_KEY) || 'zh';
 
   let cancelled = false;
@@ -311,8 +457,8 @@ function startFilterStream(apiUrl, emit, fail) {
   const startTime = performance.now();
   const steadyBatchSize = totalCount <= 60 ? 2 : 4;
 
-  const workerUrl = resolveAsset('js/seed-worker.js');
-  const dotnetUrl = resolveAsset('_framework/dotnet.js');
+  const versionBase = activeVersion ? activeVersion.basePath : '';
+  const workerUrl = resolveAsset(versionBase ? `${versionBase}seed-worker.js` : 'js/seed-worker.js');
 
   function dispatchNext(worker, firstBatch = false) {
     if (cancelled) return;
@@ -416,12 +562,14 @@ async function handleApiFetch(apiUrl, init) {
   const qs = apiUrl.searchParams;
 
   if (path === '/api/settings') {
-    const tileset = localStorage.getItem(STORAGE_TILESET_KEY) || 'sonyvanda';
+    const tileset = normalizeTileset(localStorage.getItem(STORAGE_TILESET_KEY) || 'sonyvanda');
     const language = localStorage.getItem(STORAGE_LANG_KEY) || 'zh';
+    // Re-render version picker in case language toggled
+    setTimeout(renderWebVersionPicker, 0);
     return jsonResponse({
       isConfigured: true,
-      currentPath: isEnLang() ? 'WebAssembly (In-Browser Engine)' : 'WebAssembly (浏览器内置引擎)',
-      gameVersion,
+      currentPath: formatActiveVersionLabel(false),
+      gameVersion: formatActiveVersionLabel(true),
       candidates: [],
       tileset,
       language
@@ -433,19 +581,40 @@ async function handleApiFetch(apiUrl, init) {
     try {
       body = init && init.body ? JSON.parse(init.body) : {};
     } catch {}
-    let tileset = (body.tileset || localStorage.getItem(STORAGE_TILESET_KEY) || 'sonyvanda').toLowerCase();
-    if (!['sonyvanda', 'classic', 'geoduck'].includes(tileset)) tileset = 'sonyvanda';
+    const tileset = normalizeTileset(body.tileset || localStorage.getItem(STORAGE_TILESET_KEY) || 'sonyvanda');
     const language = body.language || localStorage.getItem(STORAGE_LANG_KEY) || 'zh';
 
     localStorage.setItem(STORAGE_TILESET_KEY, tileset);
     localStorage.setItem(STORAGE_LANG_KEY, language);
+
+    // Check if the user chose a different built-in game engine version
+    const selectedVersionRadio = document.querySelector('input[name="web-engine-version"]:checked');
+    const requestedVersionId = selectedVersionRadio ? selectedVersionRadio.value : (activeVersion ? activeVersion.id : '');
+    if (requestedVersionId && activeVersion && requestedVersionId !== activeVersion.id) {
+      localStorage.setItem(STORAGE_VERSION_KEY, requestedVersionId);
+      const seedInput = document.getElementById('seed-input');
+      if (seedInput && seedInput.value.trim()) {
+        sessionStorage.setItem(PENDING_SEED_KEY, seedInput.value.trim());
+      }
+      setLoadingBanner('正在切换游戏引擎版本...', 'Switching game engine version...', 'loading');
+      setTimeout(() => window.location.reload(), 150);
+      return jsonResponse({
+        success: true,
+        path: formatActiveVersionLabel(false),
+        version: formatActiveVersionLabel(true),
+        tileset,
+        language
+      });
+    }
+
     wasmExports.SetSettings(tileset, language);
     await ensureTilesetLoaded(tileset);
+    setTimeout(renderWebVersionPicker, 0);
 
     return jsonResponse({
       success: true,
-      path: isEnLang() ? 'WebAssembly (In-Browser Engine)' : 'WebAssembly (浏览器内置引擎)',
-      version: gameVersion,
+      path: formatActiveVersionLabel(false),
+      version: formatActiveVersionLabel(true),
       tileset,
       language
     });
@@ -502,24 +671,65 @@ function handleExportMarkdown(apiUrl) {
   }, 1000);
 }
 
+async function loadManifests() {
+  const [atlasRes, versionsRes] = await Promise.all([
+    origFetch(resolveAsset('assets/atlas-manifest.json')).catch(() => null),
+    origFetch(resolveAsset('assets/versions-manifest.json')).catch(() => null)
+  ]);
+
+  if (atlasRes && atlasRes.ok) {
+    try {
+      atlasManifest = await atlasRes.json();
+    } catch {}
+  }
+
+  if (versionsRes && versionsRes.ok) {
+    try {
+      versionsManifest = await versionsRes.json();
+    } catch {}
+  }
+
+  if (versionsManifest && Array.isArray(versionsManifest.versions) && versionsManifest.versions.length > 0) {
+    const savedId = localStorage.getItem(STORAGE_VERSION_KEY);
+    activeVersion =
+      versionsManifest.versions.find((v) => v.id === savedId) ||
+      versionsManifest.versions.find((v) => v.id === versionsManifest.defaultVersion) ||
+      versionsManifest.versions[0];
+  } else {
+    activeVersion = null;
+  }
+}
+
 async function bootstrap() {
   try {
-    setLoadingBanner('正在加载 .NET 10 WebAssembly 地牢引擎与资源...', 'Loading .NET 10 WebAssembly engine & assets...', 'loading');
+    await loadManifests();
 
-    const savedTileset = localStorage.getItem(STORAGE_TILESET_KEY) || 'sonyvanda';
+    const versionNameZh = activeVersion ? `${activeVersion.shortZh}${activeVersion.buildDate ? ' ' + activeVersion.buildDate : ''}` : 'WebAssembly';
+    const versionNameEn = activeVersion ? `${activeVersion.shortEn}${activeVersion.buildDate ? ' ' + activeVersion.buildDate : ''}` : 'WebAssembly';
+    setLoadingBanner(
+      `正在加载 .NET 10 地牢引擎 (${versionNameZh})...`,
+      `Loading .NET 10 engine (${versionNameEn})...`,
+      'loading'
+    );
+
+    const savedTileset = normalizeTileset(localStorage.getItem(STORAGE_TILESET_KEY) || 'sonyvanda');
     const savedLang = localStorage.getItem(STORAGE_LANG_KEY) || 'zh';
 
+    const versionBase = activeVersion ? activeVersion.basePath : '';
+    const dotnetUrl = resolveAsset(`${versionBase}_framework/dotnet.js`);
+    const codexUrl = resolveAsset(`${versionBase}assets/Pathos.Codex`);
+    const dictUrl = resolveAsset(`${versionBase}assets/zh-Simplified.Dictionary`);
+
     const [{ dotnet }, codexRes, dictRes] = await Promise.all([
-      import(resolveAsset('_framework/dotnet.js')),
-      cachedFetch(resolveAsset('assets/Pathos.Codex')),
-      cachedFetch(resolveAsset('assets/zh-Simplified.Dictionary'))
+      import(dotnetUrl),
+      cachedFetch(codexUrl),
+      cachedFetch(dictUrl)
     ]);
 
     if (!codexRes.ok) throw new Error(`Failed to load Pathos.Codex (HTTP ${codexRes.status})`);
     codexBytesCache = new Uint8Array(await codexRes.arrayBuffer());
     dictTextCache = dictRes.ok ? await dictRes.text() : '';
 
-    // Preload default tileset atlas in parallel with .NET runtime creation
     const atlasPromise = ensureTilesetLoaded(savedTileset).catch((err) => {
       console.warn('Default tileset load warning:', err);
     });
@@ -548,7 +758,11 @@ async function bootstrap() {
       ensureTileset: ensureTilesetLoaded
     });
 
-    setLoadingBanner(`引擎就绪 (${gameVersion})`, `Engine ready (${gameVersion})`, 'done');
+    setLoadingBanner(
+      `引擎就绪 (${formatActiveVersionLabel(true)})`,
+      `Engine ready (${formatActiveVersionLabel(true)})`,
+      'done'
+    );
   } catch (err) {
     console.error('[Pathos WASM Bootstrap Error]', err);
     setLoadingBanner(`引擎加载失败: ${err.message}`, `Engine failed to load: ${err.message}`, 'error');

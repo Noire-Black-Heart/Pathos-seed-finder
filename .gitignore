@@ -21,6 +21,7 @@ PathosSeedFinder.WebWasm/wwwroot/
 dist/
 dist-wasm/
 .ci-pathos/
+.ci-publish-tmp/
 __pycache__/
 *.pyc
 

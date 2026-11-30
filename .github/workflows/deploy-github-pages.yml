@@ -35,24 +35,35 @@ jobs:
         continue-on-error: true
         run: scoop install innounp
 
-      - name: Fetch official Pathos runtime & assets (ephemeral CI build only)
-        run: python scripts/fetch_pathos_ci.py --out "${{ runner.temp }}\pathos"
+      - name: Fetch Official Global PC runtime & assets (ephemeral CI build only)
+        run: python scripts/fetch_pathos_ci.py --channel global --out "${{ runner.temp }}\pathos-global"
 
-      - name: Prepare WebAssembly wwwroot
-        run: python scripts/prepare_wasm_wwwroot.py --pathos-dir "${{ runner.temp }}\pathos"
+      - name: Fetch Official China Mainland PC runtime & assets (optional, skips cleanly if mirror unreachable)
+        continue-on-error: true
+        run: python scripts/fetch_pathos_ci.py --channel china --out "${{ runner.temp }}\pathos-china"
 
-      - name: Publish PathosSeedFinder.WebWasm
-        run: dotnet publish PathosSeedFinder.WebWasm/PathosSeedFinder.WebWasm.csproj -c Release -o dist -p:PathosDir="${{ runner.temp }}\pathos"
+      - name: Build multi-version WebAssembly static site (with chunked Absurd tileset)
+        run: |
+          python scripts/build_wasm_site.py `
+            --version "global=${{ runner.temp }}\pathos-global" `
+            --version "china=${{ runner.temp }}\pathos-china" `
+            --out "dist/wwwroot"
 
       - name: Verify publish output
         shell: bash
         run: |
           test -f dist/wwwroot/index.html
           test -f dist/wwwroot/.nojekyll
-          test -f dist/wwwroot/_framework/dotnet.js
-          test -f dist/wwwroot/assets/Pathos.Codex
           test -f dist/wwwroot/assets/Atlas.Index
-          test -f dist/wwwroot/assets/sonyvanda.Atlas
+          test -f dist/wwwroot/assets/atlas-manifest.json
+          test -f dist/wwwroot/assets/versions-manifest.json
+          test -f dist/wwwroot/versions/global/_framework/dotnet.js
+          test -f dist/wwwroot/versions/global/seed-worker.js
+          test -f dist/wwwroot/versions/global/assets/Pathos.Codex
+          echo "=== versions-manifest.json ==="
+          cat dist/wwwroot/assets/versions-manifest.json
+          echo "=== atlas-manifest.json ==="
+          cat dist/wwwroot/assets/atlas-manifest.json
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
