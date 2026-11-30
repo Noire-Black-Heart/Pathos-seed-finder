@@ -57,7 +57,13 @@ namespace PathosSeedFinder
                 }
                 var report = SeedAnalyzer.Analyze("test1234");
                 var catalog = MapService.GetCatalog("test1234");
-                Console.WriteLine($"[SMOKE-PASS] Dir='{targetDir}', Version={PathosContext.Instance!.GameVersion}, Stepped={PathosContext.Instance.SupportsSteppedGeneration}, Artifacts={report.Artifacts.Count}, Shops={report.Shops.Count}, Maps={catalog.Count}");
+                var ctx = PathosContext.Instance!;
+                if (ctx.SupportsSteppedGeneration)
+                {
+                    var steppedPlan = CompiledFilterPlan.Compile(new FilterCriteria { MinetownState = "orc" }, ctx.Translations);
+                    _ = SteppedSeedEvaluator.TryMatchSeed("test1234", ctx, steppedPlan);
+                }
+                Console.WriteLine($"[SMOKE-PASS] Dir='{targetDir}', Version={ctx.GameVersion}, Stepped={ctx.SupportsSteppedGeneration}, Artifacts={report.Artifacts.Count}, Shops={report.Shops.Count}, Maps={catalog.Count}");
                 return;
             }
 

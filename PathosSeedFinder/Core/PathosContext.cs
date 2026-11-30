@@ -127,6 +127,7 @@ namespace PathosSeedFinder.Core
         public dynamic? ClayStaircaseDown { get; private set; }
 
         private ConstructorInfo? netHackMakerCtor;
+        private int netHackMakerCtorParamCount;
         private MethodInfo? createCastleLevelMethod;
         private MethodInfo? createCavernLevelMethod;
         private MethodInfo? createNetherLevelMethod;
@@ -360,14 +361,18 @@ namespace PathosSeedFinder.Core
             {
                 var nextNumMethod = randomSupportType.GetMethod("NextNumber", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic, null, new[] { typeof(int) }, null);
                 var codexField = ((object)NethackModule).GetType().GetField("Codex", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-                var makerType = asmOfficial.GetType("Pathos.NetHackMaker");
+                // 2026-11+ uses Pathos.NetHackMaker(Codex, Generator, bool); 2026-08 uses Pathos.NethackMaker(Codex, Generator)
+                var makerType = asmOfficial.GetType("Pathos.NetHackMaker")
+                             ?? asmOfficial.GetType("Pathos.NethackMaker");
 
                 if (nextNumMethod != null && codexField != null && makerType != null)
                 {
                     NextNumberFunc = (Func<int, int>)Delegate.CreateDelegate(typeof(Func<int, int>), nextNumMethod);
                     CodexObject = codexField.GetValue((object)NethackModule);
-                    netHackMakerCtor = makerType.GetConstructors(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-                        .FirstOrDefault(c => c.GetParameters().Length == 3);
+                    var makerCtors = makerType.GetConstructors(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                    netHackMakerCtor = makerCtors.FirstOrDefault(c => c.GetParameters().Length == 3)
+                                    ?? makerCtors.FirstOrDefault(c => c.GetParameters().Length == 2);
+                    netHackMakerCtorParamCount = netHackMakerCtor?.GetParameters().Length ?? 0;
 
                     const BindingFlags privInst = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
                     createCastleLevelMethod = makerType.GetMethod("CreateCastleLevel", privInst);
@@ -422,7 +427,9 @@ namespace PathosSeedFinder.Core
 
         public object CreateNetHackMaker(dynamic generator)
         {
-            return netHackMakerCtor!.Invoke(new object[] { CodexObject!, (object)generator, false })!;
+            return netHackMakerCtorParamCount == 2
+                ? netHackMakerCtor!.Invoke(new object[] { CodexObject!, (object)generator })!
+                : netHackMakerCtor!.Invoke(new object[] { CodexObject!, (object)generator, false })!;
         }
 
         public void SetMakerIndices(object maker, BranchIndices idx)
