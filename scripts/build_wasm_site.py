@@ -183,7 +183,6 @@ def publish_single_version(dotnet_cmd, repo_root, version_id, pathos_dir, versio
         wasm_proj,
         "-c",
         "Release",
-        "--no-incremental",
         "-o",
         tmp_publish,
         f"-p:PathosDir={os.path.abspath(pathos_dir)}",
