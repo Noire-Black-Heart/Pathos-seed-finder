@@ -45,26 +45,61 @@ def find_installer_url():
 
 
 def download_file(url, dest):
-    print(f"Downloading official Pathos installer from: {url}")
+    print(f"Downloading official Pathos installer from: {url}", flush=True)
     req = urllib.request.Request(url, headers={"User-Agent": "PathosSeedFinder-CI/1.0"})
     with urllib.request.urlopen(req, timeout=180) as resp, open(dest, "wb") as out:
         shutil.copyfileobj(resp, out)
     size_mb = os.path.getsize(dest) / (1024 * 1024)
-    print(f"Downloaded {size_mb:.1f} MB to {dest}")
+    print(f"Downloaded {size_mb:.1f} MB to {dest}", flush=True)
+
+
+def find_innounp():
+    candidates = [
+        shutil.which("innounp"),
+        os.path.expanduser(r"~\scoop\shims\innounp.exe"),
+        os.path.expanduser(r"~\scoop\apps\innounp\current\innounp.exe"),
+    ]
+    for c in candidates:
+        if c and os.path.isfile(c):
+            return c
+    return None
 
 
 def extract_installer(exe_path, extract_dir):
-    innoextract = shutil.which("innoextract")
-    innounp = shutil.which("innounp")
+    # 1. Prefer modern innounp (v2.64+ supports Inno Setup 6.4+)
+    innounp = find_innounp()
+    if innounp:
+        print(f"Extracting with innounp: {innounp}", flush=True)
+        res = subprocess.run([innounp, "-x", "-y", "-q", f"-d{extract_dir}", exe_path])
+        if res.returncode == 0 and any(os.scandir(extract_dir)):
+            return
+        print(f"innounp exited with code {res.returncode}; trying fallback...", flush=True)
 
+    # 2. Windows native fallback: Inno Setup's own silent installer (future-proof for any IS version)
+    if os.name == "nt":
+        print("Extracting via native Inno Setup /VERYSILENT install...", flush=True)
+        subprocess.run(
+            [
+                exe_path,
+                "/SP-",
+                "/VERYSILENT",
+                "/SUPPRESSMSGBOXES",
+                "/NORESTART",
+                "/NOICONS",
+                f"/DIR={extract_dir}",
+            ],
+            check=True,
+        )
+        return
+
+    # 3. Linux/macOS fallback: innoextract (requires modern build supporting Inno Setup 6.4+)
+    innoextract = shutil.which("innoextract")
     if innoextract:
-        print(f"Extracting with innoextract: {innoextract}")
+        print(f"Extracting with innoextract: {innoextract}", flush=True)
         subprocess.run([innoextract, "--silent", "--extract", "--output-dir", extract_dir, exe_path], check=True)
-    elif innounp:
-        print(f"Extracting with innounp: {innounp}")
-        subprocess.run([innounp, "-x", "-y", f"-d{extract_dir}", exe_path], check=True)
-    else:
-        raise RuntimeError("Neither 'innoextract' nor 'innounp' was found in PATH.")
+        return
+
+    raise RuntimeError("No supported Inno Setup extractor found (innounp / Windows / innoextract).")
 
 
 def index_extracted_files(extract_dir):
@@ -102,22 +137,22 @@ def main():
             if not src:
                 raise FileNotFoundError(f"Required DLL not found in extracted installer: {dll}")
             shutil.copy2(src, os.path.join(out_dir, dll))
-            print(f"Copied DLL: {dll}")
+            print(f"Copied DLL: {dll}", flush=True)
 
         for asset in REQUIRED_ASSETS:
             src = files.get(asset.lower())
             if not src:
                 raise FileNotFoundError(f"Required asset not found in extracted installer: {asset}")
             shutil.copy2(src, os.path.join(assets_out, asset))
-            print(f"Copied asset: {asset}")
+            print(f"Copied asset: {asset}", flush=True)
 
         for asset in OPTIONAL_ASSETS:
             src = files.get(asset.lower())
             if src:
                 shutil.copy2(src, os.path.join(assets_out, asset))
-                print(f"Copied optional asset: {asset}")
+                print(f"Copied optional asset: {asset}", flush=True)
 
-    print(f"Successfully prepared CI Pathos runtime at: {out_dir}")
+    print(f"Successfully prepared CI Pathos runtime at: {out_dir}", flush=True)
     return 0
 
 

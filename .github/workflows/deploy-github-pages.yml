@@ -17,7 +17,8 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # Use windows-latest so Inno Setup 6.4+ PathosSetup.exe can be unpacked cleanly via innounp / native /VERYSILENT
+    runs-on: windows-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -30,19 +31,21 @@ jobs:
       - name: Install .NET wasm-tools workload
         run: dotnet workload install wasm-tools
 
-      - name: Install innoextract
-        run: sudo apt-get update && sudo apt-get install -y innoextract
+      - name: Install innounp (optional fast unpacker, falls back to native silent extract)
+        continue-on-error: true
+        run: scoop install innounp
 
       - name: Fetch official Pathos runtime & assets (ephemeral CI build only)
-        run: python3 scripts/fetch_pathos_ci.py --out "$RUNNER_TEMP/pathos"
+        run: python scripts/fetch_pathos_ci.py --out "${{ runner.temp }}\pathos"
 
       - name: Prepare WebAssembly wwwroot
-        run: python3 scripts/prepare_wasm_wwwroot.py --pathos-dir "$RUNNER_TEMP/pathos"
+        run: python scripts/prepare_wasm_wwwroot.py --pathos-dir "${{ runner.temp }}\pathos"
 
       - name: Publish PathosSeedFinder.WebWasm
-        run: dotnet publish PathosSeedFinder.WebWasm/PathosSeedFinder.WebWasm.csproj -c Release -o dist -p:PathosDir="$RUNNER_TEMP/pathos"
+        run: dotnet publish PathosSeedFinder.WebWasm/PathosSeedFinder.WebWasm.csproj -c Release -o dist -p:PathosDir="${{ runner.temp }}\pathos"
 
       - name: Verify publish output
+        shell: bash
         run: |
           test -f dist/wwwroot/index.html
           test -f dist/wwwroot/.nojekyll
@@ -61,6 +64,7 @@ jobs:
 
       - name: Deploy to Cloudflare Pages (optional, if secrets configured)
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        shell: bash
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
