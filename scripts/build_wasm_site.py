@@ -159,16 +159,23 @@ def read_version_date(pathos_dir):
 
 
 def publish_single_version(dotnet_cmd, repo_root, version_id, pathos_dir, version_out_dir, worker_template):
-    wasm_proj = os.path.join(repo_root, "PathosSeedFinder.WebWasm", "PathosSeedFinder.WebWasm.csproj")
-    wasm_wwwroot = os.path.join(repo_root, "PathosSeedFinder.WebWasm", "wwwroot")
+    wasm_dir = os.path.join(repo_root, "PathosSeedFinder.WebWasm")
+    wasm_proj = os.path.join(wasm_dir, "PathosSeedFinder.WebWasm.csproj")
+    wasm_wwwroot = os.path.join(wasm_dir, "wwwroot")
     tmp_publish = os.path.join(repo_root, ".ci-publish-tmp", version_id)
 
-    # Ensure PathosSeedFinder.WebWasm/wwwroot is empty so publish only emits clean _framework/
-    if os.path.exists(wasm_wwwroot):
-        shutil.rmtree(wasm_wwwroot)
+    # CRITICAL: Wipe bin/ and obj/ before publishing each version!
+    # Otherwise MSBuild incremental build sees older DLL timestamps (e.g. China 2026-08-06)
+    # as "up to date" against cached global (2026-11-21) Webcil .wasm outputs and reuses stale DLLs!
+    for stale_dir in (
+        os.path.join(wasm_dir, "bin"),
+        os.path.join(wasm_dir, "obj"),
+        wasm_wwwroot,
+        tmp_publish,
+    ):
+        if os.path.exists(stale_dir):
+            shutil.rmtree(stale_dir)
     os.makedirs(wasm_wwwroot, exist_ok=True)
-    if os.path.exists(tmp_publish):
-        shutil.rmtree(tmp_publish)
 
     cmd = [
         dotnet_cmd,
@@ -176,6 +183,7 @@ def publish_single_version(dotnet_cmd, repo_root, version_id, pathos_dir, versio
         wasm_proj,
         "-c",
         "Release",
+        "--no-incremental",
         "-o",
         tmp_publish,
         f"-p:PathosDir={os.path.abspath(pathos_dir)}",
@@ -216,6 +224,7 @@ def publish_single_version(dotnet_cmd, repo_root, version_id, pathos_dir, versio
         shutil.copy2(dict_src, os.path.join(version_assets, "zh-Simplified.Dictionary"))
 
     engine_hash = sha256_file(os.path.join(pathos_dir, "PathosEngine.dll"))
+    wasm_engine_hash = sha256_file(os.path.join(dst_framework, "PathosEngine.wasm"))
     codex_hash = sha256_file(codex_src)
     build_date = read_version_date(pathos_dir)
 
@@ -223,6 +232,7 @@ def publish_single_version(dotnet_cmd, repo_root, version_id, pathos_dir, versio
     return {
         "buildDate": build_date,
         "engineHash": engine_hash,
+        "wasmEngineHash": wasm_engine_hash,
         "codexHash": codex_hash,
     }
 
@@ -298,6 +308,7 @@ def main():
                 "shortEn": labels["shortEn"],
                 "buildDate": info["buildDate"],
                 "engineHash": info["engineHash"],
+                "wasmEngineHash": info["wasmEngineHash"],
                 "codexHash": info["codexHash"],
                 "basePath": f"versions/{vid}/",
             }
@@ -307,6 +318,21 @@ def main():
         "defaultVersion": versions_manifest_entries[0]["id"],
         "versions": versions_manifest_entries,
     }
+
+    # Sanity guard: if two versions had different source PathosEngine.dll hashes,
+    # their published PathosEngine.wasm outputs MUST also differ (guards against stale MSBuild cache).
+    seen_by_wasm = {}
+    for entry in versions_manifest_entries:
+        wh = entry.get("wasmEngineHash")
+        eh = entry.get("engineHash")
+        if wh and wh in seen_by_wasm and seen_by_wasm[wh][1] != eh:
+            raise RuntimeError(
+                f"Stale WASM build detected! Version '{entry['id']}' (DLL {eh}) produced identical "
+                f"PathosEngine.wasm ({wh}) as '{seen_by_wasm[wh][0]}' (DLL {seen_by_wasm[wh][1]})."
+            )
+        if wh:
+            seen_by_wasm[wh] = (entry["id"], eh)
+
     with open(os.path.join(out_dir, "assets", "versions-manifest.json"), "w", encoding="utf-8") as vf:
         json.dump(versions_manifest, vf, indent=2, ensure_ascii=False)
 

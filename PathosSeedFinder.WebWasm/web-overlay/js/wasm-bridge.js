@@ -7,7 +7,7 @@ const STORAGE_LANG_KEY = 'pathos_seed_finder_lang';
 const STORAGE_VERSION_KEY = 'pathos_web_version';
 const PENDING_SEED_KEY = 'pathos_web_pending_seed';
 const FALLBACK_NOTICE_KEY = 'pathos_web_fallback_notice';
-const ASSET_CACHE_NAME = 'pathos-seed-finder-assets-v2';
+const ASSET_CACHE_NAME = 'pathos-seed-finder-assets-v3';
 
 const tileBlobMaps = new Map(); // tileset -> Map<lowerName, blobUrl>
 const atlasLoadingPromises = new Map();
