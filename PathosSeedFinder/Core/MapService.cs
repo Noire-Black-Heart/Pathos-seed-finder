@@ -99,7 +99,7 @@ namespace PathosSeedFinder.Core
                 {
                     dynamic dm = m;
                     string rawName = (string)dm.Name;
-                    var (group, displayName, site, levelIndex) = CategorizeMap(rawName, trans);
+                    var (group, groupEn, displayName, displayNameEn, site, levelIndex) = CategorizeMap(rawName, trans);
 
                     int w = (int)dm.Region.Width;
                     int h = (int)dm.Region.Height;
@@ -109,7 +109,9 @@ namespace PathosSeedFinder.Core
                         Id = $"map_{index}",
                         RawName = rawName,
                         DisplayName = displayName,
+                        DisplayNameEn = displayNameEn,
                         Group = group,
+                        GroupEn = groupEn,
                         Site = site,
                         SiteChinese = trans.TranslateSite(site),
                         LevelIndex = levelIndex,
@@ -135,20 +137,20 @@ namespace PathosSeedFinder.Core
         {
             "🏰 主地牢 (1~40层)" => 1,
             "⛏️ 矮人矿洞 (1~5层)" => 2,
-            "⛏️ 幽暗地城 (Underdeep)" => 3,
+            "⛏️ 幽暗地城" => 3,
             "📦 仓库番解谜 (1~4层)" => 4,
-            "🌀 迷宫挑战 (Labyrinth)" => 5,
-            "💀 巫妖之塔 (Lich Tower)" => 6,
-            "🐍 美杜莎领地 (Medusa Lair)" => 7,
-            "🧝 精灵王国 (Elf Kingdom)" => 8,
-            "💰 卢底人要塞 (Fort Ludios)" => 9,
+            "🌀 迷宫挑战" => 5,
+            "💀 巫妖之塔" => 6,
+            "🐍 美杜莎领地" => 7,
+            "🧝 精灵王国" => 8,
+            "💰 卢底人要塞" => 9,
             "🏛️ 特殊支线与黑市" => 10,
-            "🔥 地狱炼狱 (Infernal Realms)" => 11,
+            "🔥 地狱炼狱" => 11,
             "🔍 地牢隐秘附层" => 12,
             _ => 99
         };
 
-        private static (string group, string displayName, string site, int levelIndex) CategorizeMap(string rawName, TranslationManager trans)
+        private static (string group, string groupEn, string displayName, string displayNameEn, string site, int levelIndex) CategorizeMap(string rawName, TranslationManager trans)
         {
             string clean = rawName.Trim().Trim('_').Trim();
 
@@ -161,7 +163,7 @@ namespace PathosSeedFinder.Core
 
                 if (string.IsNullOrEmpty(suffix))
                 {
-                    return ("🏰 主地牢 (1~40层)", $"主地牢 第 {lvl} 层", "Dungeon", lvl);
+                    return ("🏰 主地牢 (1~40层)", "🏰 Main Dungeon (1~40)", $"主地牢 第 {lvl} 层", $"Dungeon Level {lvl}", "Dungeon", lvl);
                 }
                 else
                 {
@@ -173,20 +175,28 @@ namespace PathosSeedFinder.Core
                         "caves" => "洞穴",
                         _ => trans.TranslateSite(suffix)
                     };
-                    return ("🔍 地牢隐秘附层", $"主地牢 第 {lvl} 层 ({subCn})", $"Dungeon ({suffix})", lvl);
+                    string subEn = suffix.ToLowerInvariant() switch
+                    {
+                        "attic" => "Attic",
+                        "cellar" => "Cellar",
+                        "trove" => "Trove",
+                        "caves" => "Caves",
+                        _ => suffix
+                    };
+                    return ("🔍 地牢隐秘附层", "🔍 Dungeon Sub-levels", $"主地牢 第 {lvl} 层 ({subCn})", $"Dungeon Level {lvl} ({subEn})", $"Dungeon ({subEn})", lvl);
                 }
             }
 
             // 2. Mines
             if (rawName.Equals("_Minetown_", StringComparison.OrdinalIgnoreCase) || rawName.Equals("Minetown", StringComparison.OrdinalIgnoreCase))
             {
-                return ("⛏️ 矮人矿洞 (1~5层)", "矿洞 第 1 层 (矿镇)", "Mines", 1);
+                return ("⛏️ 矮人矿洞 (1~5层)", "⛏️ Dwarven Mines (1~5)", "矿洞 第 1 层 (矿镇)", "Mines Level 1 (Minetown)", "Mines", 1);
             }
             if (rawName.StartsWith("_Mines_", StringComparison.OrdinalIgnoreCase) || rawName.StartsWith("Mines", StringComparison.OrdinalIgnoreCase))
             {
                 var match = Regex.Match(rawName, @"\d+");
                 int lvl = match.Success ? int.Parse(match.Value) : 1;
-                return ("⛏️ 矮人矿洞 (1~5层)", $"矿洞 第 {lvl} 层", "Mines", lvl);
+                return ("⛏️ 矮人矿洞 (1~5层)", "⛏️ Dwarven Mines (1~5)", $"矿洞 第 {lvl} 层", $"Mines Level {lvl}", "Mines", lvl);
             }
 
             // 3. Underdeep
@@ -206,16 +216,16 @@ namespace PathosSeedFinder.Core
                 };
                 string name = clean switch
                 {
-                    "Underpeaks" => "地城通路 (Underpeaks)",
-                    "Underlimits" => "地城边境 (Underlimits)",
-                    "Undertown" => "地下城 (Undertown)",
-                    "Underbarracks" => "地城兵营 (Underbarracks)",
-                    "Deepwilds" => "地下荒野 (Deepwilds)",
-                    "Deepruins" => "地下废墟 (Deepruins)",
-                    "Deephall" => "地下大厅 (Deephall)",
-                    _ => !string.IsNullOrEmpty(siteCn) ? $"{siteCn} ({clean})" : clean
+                    "Underpeaks" => "地城通路",
+                    "Underlimits" => "地城边境",
+                    "Undertown" => "地下城",
+                    "Underbarracks" => "地城兵营",
+                    "Deepwilds" => "地下荒野",
+                    "Deepruins" => "地下废墟",
+                    "Deephall" => "地下大厅",
+                    _ => !string.IsNullOrEmpty(siteCn) ? siteCn : clean
                 };
-                return ("⛏️ 幽暗地城 (Underdeep)", name, "Underdeep", lvl);
+                return ("⛏️ 幽暗地城", "⛏️ Underdeep", name, clean, "Underdeep", lvl);
             }
 
             // 4. Sokoban
@@ -223,7 +233,7 @@ namespace PathosSeedFinder.Core
             {
                 var match = Regex.Match(clean, @"\d+");
                 int lvl = match.Success ? int.Parse(match.Value) : 1;
-                return ("📦 仓库番解谜 (1~4层)", $"仓库番 第 {lvl} 层", "Sokoban", lvl);
+                return ("📦 仓库番解谜 (1~4层)", "📦 Sokoban (1~4)", $"仓库番 第 {lvl} 层", $"Sokoban Level {lvl}", "Sokoban", lvl);
             }
 
             // 5. Labyrinth
@@ -231,7 +241,7 @@ namespace PathosSeedFinder.Core
             {
                 var match = Regex.Match(clean, @"\d+");
                 int lvl = match.Success ? int.Parse(match.Value) : 1;
-                return ("🌀 迷宫挑战 (Labyrinth)", $"迷宫 第 {lvl} 层", "Labyrinth", lvl);
+                return ("🌀 迷宫挑战", "🌀 Labyrinth", $"迷宫 第 {lvl} 层", $"Labyrinth Level {lvl}", "Labyrinth", lvl);
             }
 
             // 6. Lich Tower
@@ -239,7 +249,7 @@ namespace PathosSeedFinder.Core
             {
                 var match = Regex.Match(clean, @"\d+");
                 int lvl = match.Success ? int.Parse(match.Value) : 1;
-                return ("💀 巫妖之塔 (Lich Tower)", $"巫妖之塔 第 {lvl} 层", "Lich Tower", lvl);
+                return ("💀 巫妖之塔", "💀 Lich Tower", $"巫妖之塔 第 {lvl} 层", $"Lich Tower Level {lvl}", "Lich Tower", lvl);
             }
 
             // 7. Medusa's Lair
@@ -247,7 +257,7 @@ namespace PathosSeedFinder.Core
             {
                 var match = Regex.Match(clean, @"\d+");
                 int lvl = match.Success ? int.Parse(match.Value) : 1;
-                return ("🐍 美杜莎领地 (Medusa Lair)", $"美杜莎领地 第 {lvl} 层", "Medusa Lair", lvl);
+                return ("🐍 美杜莎领地", "🐍 Medusa Lair", $"美杜莎领地 第 {lvl} 层", $"Medusa Lair Level {lvl}", "Medusa Lair", lvl);
             }
 
             // 8. Elf Kingdom
@@ -265,23 +275,24 @@ namespace PathosSeedFinder.Core
                 };
                 string name = clean switch
                 {
-                    "Elf Forest" => "精灵森林 (Elf Forest)",
-                    "Elf Town" => "精灵城镇 (Elf Town)",
-                    "Elf Town Trove" => "精灵城地窖 (Trove)",
+                    "Elf Forest" => "精灵森林",
+                    "Elf Town" => "精灵城镇",
+                    "Elf Town Trove" => "精灵城地窖",
                     "Elf Palace 1" => "精灵宫殿 第 1 层",
                     "Elf Palace 2" => "精灵宫殿 第 2 层",
-                    "Elf Palace Vault" => "精灵宫殿顶层 (Vault)",
+                    "Elf Palace Vault" => "精灵宫殿顶层",
                     _ => trans.TranslateSite(clean)
                 };
-                return ("🧝 精灵王国 (Elf Kingdom)", name, "Elf Kingdom", lvl);
+                return ("🧝 精灵王国", "🧝 Elf Kingdom", name, clean, "Elf Kingdom", lvl);
             }
 
             // 9. Fort Ludios
             if (clean.StartsWith("Fort Ludios", StringComparison.OrdinalIgnoreCase) || clean.StartsWith("Ludios", StringComparison.OrdinalIgnoreCase))
             {
                 int lvl = clean.Contains("Fort") ? 1 : 2;
-                string name = clean.Contains("Fort") ? "卢底人堡垒 (Fort Ludios)" : "卢底人藏宝室 (Cache)";
-                return ("💰 卢底人要塞 (Fort Ludios)", name, "Fort Ludios", lvl);
+                string name = clean.Contains("Fort") ? "卢底人堡垒" : "卢底人藏宝室";
+                string nameEn = clean.Contains("Fort") ? "Fort Ludios" : "Ludios Cache";
+                return ("💰 卢底人要塞", "💰 Fort Ludios", name, nameEn, "Fort Ludios", lvl);
             }
 
             // 10. Infernal Realms
@@ -297,32 +308,32 @@ namespace PathosSeedFinder.Core
                 };
                 string name = clean switch
                 {
-                    "Infernal Fields" => "地狱场地 (Infernal Fields)",
-                    "Infernal Keep" => "地狱看守 (Infernal Keep)",
-                    "Infernal Spire" => "地狱尖塔 (Infernal Spire)",
-                    "Infernal Cage" => "地狱牢笼 (Infernal Cage)",
+                    "Infernal Fields" => "地狱场地",
+                    "Infernal Keep" => "地狱看守",
+                    "Infernal Spire" => "地狱尖塔",
+                    "Infernal Cage" => "地狱牢笼",
                     _ => trans.TranslateSite(clean)
                 };
-                return ("🔥 地狱炼狱 (Infernal Realms)", name, "Infernal", lvl);
+                return ("🔥 地狱炼狱", "🔥 Infernal Realms", name, clean, "Infernal", lvl);
             }
 
             // 11. Special branches & Black Market
             if (clean.Equals("Black Market", StringComparison.OrdinalIgnoreCase))
             {
-                return ("🏛️ 特殊支线与黑市", "黑市 (Black Market)", "Black Market", 1);
+                return ("🏛️ 特殊支线与黑市", "🏛️ Special Branches & Black Market", "黑市", "Black Market", "Black Market", 1);
             }
             if (clean.Equals("Lost Chambers", StringComparison.OrdinalIgnoreCase))
             {
-                return ("🏛️ 特殊支线与黑市", "迷失之庭 (Lost Chambers)", "Lost Chambers", 2);
+                return ("🏛️ 特殊支线与黑市", "🏛️ Special Branches & Black Market", "迷失之庭", "Lost Chambers", "Lost Chambers", 2);
             }
             if (clean.Equals("Abyss", StringComparison.OrdinalIgnoreCase))
             {
-                return ("🏛️ 特殊支线与黑市", "深渊 (Abyss)", "Abyss", 3);
+                return ("🏛️ 特殊支线与黑市", "🏛️ Special Branches & Black Market", "深渊", "Abyss", "Abyss", 3);
             }
 
             // 12. Fallback
             string fallbackCn = trans.TranslateSite(clean);
-            return ("其它特殊区域", !string.IsNullOrEmpty(fallbackCn) ? fallbackCn : clean, clean, 99);
+            return ("其它特殊区域", "Other Special Areas", !string.IsNullOrEmpty(fallbackCn) ? fallbackCn : clean, clean, clean, 99);
         }
 
         public static FloorMapResponse? GetMapData(string seedInput, string mapIdOrName)
@@ -426,6 +437,7 @@ namespace PathosSeedFinder.Core
 
                 // Build friendly tooltip
                 string tooltip = BuildTileTooltip(x + left, y + top, dsq, trans);
+                string tooltipEn = BuildTileTooltipEn(x + left, y + top, dsq);
 
                 tiles.Add(new MapTileData
                 {
@@ -455,7 +467,8 @@ namespace PathosSeedFinder.Core
                     TrapGlyph = trapGlyph,
                     TrapRevealed = trapRevealed,
                     PrimaryGlyph = primaryGlyph,
-                    Tooltip = tooltip
+                    Tooltip = tooltip,
+                    TooltipEn = tooltipEn
                 });
             }
 
@@ -470,7 +483,9 @@ namespace PathosSeedFinder.Core
                 MapId = meta.Id,
                 MapName = meta.RawName,
                 DisplayName = meta.DisplayName,
+                DisplayNameEn = meta.DisplayNameEn,
                 Group = meta.Group,
+                GroupEn = meta.GroupEn,
                 Width = w,
                 Height = h,
                 Left = left,
@@ -729,6 +744,7 @@ namespace PathosSeedFinder.Core
                             string cn = trans.TranslateShop(rawType);
                             bool isShrineOrStation = IsShrineOrStationType(rawType);
                             string tooltip = BuildShopTooltip(cn, rawType, mName, mGender, isShrineOrStation, gx, gy);
+                            string tooltipEn = BuildShopTooltipEn(rawType, mName, mGender, isShrineOrStation, gx, gy);
 
                             shops.Add(new ShopMarkerData
                             {
@@ -742,6 +758,7 @@ namespace PathosSeedFinder.Core
                                 MerchantGender = mGender,
                                 Glyph = glyph,
                                 Tooltip = tooltip,
+                                TooltipEn = tooltipEn,
                                 IsShrineOrStation = isShrineOrStation,
                                 ZoneLeft = (int)dz.BoundaryLeft - left,
                                 ZoneTop = (int)dz.BoundaryTop - top,
@@ -778,6 +795,7 @@ namespace PathosSeedFinder.Core
                     string glyph = "general stock";
 
                     string tooltip = BuildShopTooltip(displayName, shopType, mName, mGender, false, gx, gy);
+                    string tooltipEn = BuildShopTooltipEn(shopType, mName, mGender, false, gx, gy);
 
                     shops.Add(new ShopMarkerData
                     {
@@ -791,6 +809,7 @@ namespace PathosSeedFinder.Core
                         MerchantGender = mGender,
                         Glyph = glyph,
                         Tooltip = tooltip,
+                        TooltipEn = tooltipEn,
                         IsShrineOrStation = false
                     });
 
@@ -836,7 +855,82 @@ namespace PathosSeedFinder.Core
             string icon = isFacility ? "✨" : "🏪";
             string genderStr = gender == "female" ? " (女)" : gender == "male" ? " (男)" : "";
             string keeperStr = !string.IsNullOrWhiteSpace(merchantName) ? $" · 店主: {merchantName}{genderStr}" : "";
-            return $"{icon} {cnName} ({enName}){keeperStr} | 坐标: ({gx}, {gy})";
+            return $"{icon} {cnName}{keeperStr} | 坐标: ({gx}, {gy})";
+        }
+
+        private static string BuildShopTooltipEn(string enName, string? merchantName, string? gender, bool isFacility, int gx, int gy)
+        {
+            string icon = isFacility ? "✨" : "🏪";
+            string genderStr = gender == "female" ? " (Female)" : gender == "male" ? " (Male)" : "";
+            string keeperStr = !string.IsNullOrWhiteSpace(merchantName) ? $" · Keeper: {merchantName}{genderStr}" : "";
+            return $"{icon} {enName}{keeperStr} | Coords: ({gx}, {gy})";
+        }
+
+        private static string BuildTileTooltipEn(int globalX, int globalY, dynamic dsq)
+        {
+            var parts = new List<string>();
+
+            if (dsq.Passage != null)
+            {
+                string pName = dsq.Passage.Portal?.ToString() ?? "portal";
+                string dest = dsq.Passage.Destination?.ToString() ?? "";
+                parts.Add(!string.IsNullOrEmpty(dest) ? $"🚪 {pName} ➜ {dest}" : $"🚪 {pName}");
+            }
+
+            if (dsq.Door != null)
+            {
+                string dName = dsq.Door.Gate?.ToString() ?? "door";
+                string state = dsq.Door.State?.ToString() ?? "";
+                string secret = dsq.Door.Secret == true ? " [Secret]" : "";
+                parts.Add($"🚪 {dName} [{state}]{secret}");
+            }
+
+            if (dsq.Fixture != null)
+            {
+                string fName = dsq.Fixture.Feature?.ToString() ?? "";
+                string? fSanctity = ExtractFixtureSanctity(dsq.Fixture);
+                string bucPrefix = fSanctity switch
+                {
+                    "blessed" => "[Blessed] ",
+                    "cursed" => "[Cursed] ",
+                    "uncursed" => "[Uncursed] ",
+                    _ => ""
+                };
+                parts.Add($"✨ {bucPrefix}{fName}");
+            }
+
+            if (dsq.Boulder != null)
+            {
+                string bName = dsq.Boulder.Block?.ToString() ?? "boulder";
+                parts.Add($"🪨 {bName}");
+            }
+
+            if (dsq.Trap != null)
+            {
+                string trName = dsq.Trap.Device?.ToString() ?? "trap";
+                string rev = dsq.Trap.Revealed == true ? " [Revealed]" : " [Hidden]";
+                parts.Add($"⚠️ {trName}{rev}");
+            }
+
+            if (dsq.Spill != null)
+            {
+                string sName = dsq.Spill?.ToString() ?? "";
+                parts.Add($"💧 {sName}");
+            }
+
+            if (dsq.Wall != null)
+            {
+                string wName = dsq.Wall.Barrier?.ToString() ?? "wall";
+                parts.Add($"🧱 {wName}");
+            }
+
+            if (dsq.Floor != null)
+            {
+                string flName = dsq.Floor.Ground?.ToString() ?? "floor";
+                parts.Add($"▫️ {flName}");
+            }
+
+            return $"Coords: ({globalX}, {globalY}) | " + string.Join(" · ", parts);
         }
 
         private static string BuildTileTooltip(int globalX, int globalY, dynamic dsq, TranslationManager trans)

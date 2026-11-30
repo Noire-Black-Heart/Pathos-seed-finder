@@ -11,7 +11,7 @@ namespace PathosSeedFinder.Core
         Covered
     }
 
-    public record MapLocation(string Site, string SiteChinese, int LevelIndex, string SubArea);
+    public record MapLocation(string Site, string SiteChinese, int LevelIndex, string SubArea, string SubAreaEn = "");
 
     public class ArtifactInfo
     {
@@ -21,6 +21,7 @@ namespace PathosSeedFinder.Core
         public string Site { get; set; } = "";
         public string SiteChinese { get; set; } = "";
         public string SubArea { get; set; } = "";
+        public string SubAreaEn { get; set; } = "";
         public string MapRawName { get; set; } = "";
         public int LevelIndex { get; set; }
         public int DungeonLevel { get; set; }
@@ -109,7 +110,9 @@ namespace PathosSeedFinder.Core
         public int PalaceHighElfCount { get; set; }
         public int OrcCount { get; set; }
         public string KingState { get; set; } = "";
+        public string KingStateEn { get; set; } = "";
         public string ArtifactState { get; set; } = "";
+        public string ArtifactStateEn { get; set; } = "";
     }
 
     public class SokobanRewardInfo
@@ -165,6 +168,7 @@ namespace PathosSeedFinder.Core
         public string Site { get; set; } = "";
         public string SiteChinese { get; set; } = "";
         public string SubArea { get; set; } = "";
+        public string SubAreaEn { get; set; } = "";
         public string MapRawName { get; set; } = "";
         public int LevelIndex { get; set; }
         public int DungeonLevel { get; set; }
@@ -210,6 +214,7 @@ namespace PathosSeedFinder.Core
         public List<ShopInfo> Shops { get; set; } = new();
         public List<IdentifiedItemInfo> IdentifiedItems { get; set; } = new();
         public List<string> MatchedReasons { get; set; } = new();
+        public List<string> MatchedReasonsEn { get; set; } = new();
 
         public int TotalArtifacts => Artifacts.Count;
         public int TotalShops => Shops.Count;

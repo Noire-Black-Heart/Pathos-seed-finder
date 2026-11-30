@@ -74,6 +74,7 @@ namespace PathosSeedFinder.Core
                         break;
                     case "ShopName":
                     case "ShrineName":
+                    case "ZooName":
                         shopEnToCn[en] = cn;
                         shopCnToEn[cn] = en;
                         break;

@@ -83,14 +83,15 @@ namespace PathosSeedFinder.Core
             }
         }
 
-        public static (bool IsMatch, List<string> MatchedReasons) EvaluateReport(SeedReport report, FilterCriteria criteria)
+        public static (bool IsMatch, List<string> MatchedReasons, List<string> MatchedReasonsEn) EvaluateReport(SeedReport report, FilterCriteria criteria)
         {
             EnsureRules(criteria);
 
-            var reasons = new List<string>();
+            var reasonsZh = new List<string>();
+            var reasonsEn = new List<string>();
             if (criteria.Rules.Count == 0)
             {
-                return (true, reasons);
+                return (true, reasonsZh, reasonsEn);
             }
 
             bool isAnyMode = string.Equals(criteria.MatchMode, "any", StringComparison.OrdinalIgnoreCase);
@@ -100,17 +101,15 @@ namespace PathosSeedFinder.Core
                 bool anyMatched = false;
                 foreach (var rule in criteria.Rules)
                 {
-                    var (matched, reason) = EvaluateSingleRule(report, rule);
+                    var (matched, rZh, rEn) = EvaluateSingleRule(report, rule);
                     if (matched)
                     {
                         anyMatched = true;
-                        if (!string.IsNullOrEmpty(reason))
-                        {
-                            reasons.Add(reason);
-                        }
+                        if (!string.IsNullOrEmpty(rZh)) reasonsZh.Add(rZh);
+                        if (!string.IsNullOrEmpty(rEn)) reasonsEn.Add(rEn);
                     }
                 }
-                return (anyMatched, reasons);
+                return (anyMatched, reasonsZh, reasonsEn);
             }
 
             // 混合逻辑 / 默认 ALL 模式：必选 (Must) 全满足 + 备选 (Optional) 任中其一
@@ -120,47 +119,41 @@ namespace PathosSeedFinder.Core
             // 1. 验证所有必选条件 (必须全部满足)
             foreach (var rule in mustRules)
             {
-                var (matched, reason) = EvaluateSingleRule(report, rule);
+                var (matched, rZh, rEn) = EvaluateSingleRule(report, rule);
                 if (!matched)
                 {
-                    return (false, new List<string>());
+                    return (false, new List<string>(), new List<string>());
                 }
-                if (!string.IsNullOrEmpty(reason))
-                {
-                    reasons.Add(reason);
-                }
+                if (!string.IsNullOrEmpty(rZh)) reasonsZh.Add(rZh);
+                if (!string.IsNullOrEmpty(rEn)) reasonsEn.Add(rEn);
             }
 
             // 2. 验证备选条件池 (若有配置，则必须至少满足一个)
             if (optionalRules.Count > 0)
             {
                 bool anyOptionalMatched = false;
-                bool isEn = string.Equals(SettingsManager.Load().Language, "en", StringComparison.OrdinalIgnoreCase);
-                string optTag = isEn ? "[Optional] " : "[备选] ";
 
                 foreach (var rule in optionalRules)
                 {
-                    var (matched, reason) = EvaluateSingleRule(report, rule);
+                    var (matched, rZh, rEn) = EvaluateSingleRule(report, rule);
                     if (matched)
                     {
                         anyOptionalMatched = true;
-                        if (!string.IsNullOrEmpty(reason))
-                        {
-                            reasons.Add($"{optTag}{reason}");
-                        }
+                        if (!string.IsNullOrEmpty(rZh)) reasonsZh.Add($"[备选] {rZh}");
+                        if (!string.IsNullOrEmpty(rEn)) reasonsEn.Add($"[Optional] {rEn}");
                     }
                 }
 
                 if (!anyOptionalMatched)
                 {
-                    return (false, new List<string>());
+                    return (false, new List<string>(), new List<string>());
                 }
             }
 
-            return (true, reasons);
+            return (true, reasonsZh, reasonsEn);
         }
 
-        public static (bool Matched, string? Reason) EvaluateSingleRule(SeedReport report, ConditionRule rule)
+        public static (bool Matched, string? ReasonZh, string? ReasonEn) EvaluateSingleRule(SeedReport report, ConditionRule rule)
         {
             var trans = PathosContext.Instance.Translations;
             string type = rule.Type?.ToLowerInvariant() ?? "artifact";
@@ -231,61 +224,63 @@ namespace PathosSeedFinder.Core
                             if (!levelMatches) continue;
                         }
 
-                        string artTitle = string.IsNullOrEmpty(art.ChineseName) ? art.EnglishName : art.ChineseName;
-                        string locStr = $"{art.SiteChinese} {art.LevelIndex}层";
-                        return (true, $"✓ {artTitle} ({locStr})");
+                        string artTitleZh = string.IsNullOrEmpty(art.ChineseName) ? art.EnglishName : art.ChineseName;
+                        string artTitleEn = string.IsNullOrEmpty(art.EnglishName) ? art.ChineseName : art.EnglishName;
+                        string locStrZh = $"{art.SiteChinese} {art.LevelIndex}层";
+                        string locStrEn = $"{art.Site} L{art.LevelIndex}";
+                        return (true, $"✓ {artTitleZh} ({locStrZh})", $"✓ {artTitleEn} ({locStrEn})");
                     }
 
-                    return (false, null);
+                    return (false, null, null);
                 }
 
                 case "minetown":
                 {
-                    if (report.Minetown == null) return (false, null);
+                    if (report.Minetown == null) return (false, null, null);
                     string state = (rule.MinetownState ?? "").Trim().ToLowerInvariant();
 
                     if (state.Contains("orc") || state.Contains("兽人") || state.Contains("攻城") || state.Contains("屠城"))
                     {
                         if (report.Minetown.IsOrcSiege)
-                            return (true, "✓ 矿镇兽人攻城");
-                        return (false, null);
+                            return (true, "✓ 矿镇兽人攻城", "✓ Minetown Orcish Siege");
+                        return (false, null, null);
                     }
                     else if (state.Contains("normal") || state.Contains("正常") || state.Contains("和平") || state.Contains("守卫"))
                     {
                         if (!report.Minetown.IsOrcSiege)
-                            return (true, "✓ 矿镇秩序井然");
-                        return (false, null);
+                            return (true, "✓ 矿镇秩序井然", "✓ Minetown Peaceful");
+                        return (false, null, null);
                     }
-                    return (true, "✓ 矿镇已生成");
+                    return (true, "✓ 矿镇已生成", "✓ Minetown Generated");
                 }
 
                 case "elf":
                 {
-                    if (report.ElfKingdom == null) return (false, null);
+                    if (report.ElfKingdom == null) return (false, null, null);
                     string state = (rule.ElfKingdomState ?? "").Trim().ToLowerInvariant();
 
                     if (state.Contains("massacre") || state.Contains("orc") || state.Contains("屠城") || state.Contains("惨案") || state.Contains("暴动") || state.Contains("敌对"))
                     {
                         if (report.ElfKingdom.IsMassacre)
-                            return (true, "✓ 精灵王国屠城惨案");
-                        return (false, null);
+                            return (true, "✓ 精灵王国屠城惨案", "✓ Elf Kingdom Rebellion");
+                        return (false, null, null);
                     }
                     else if (state.Contains("normal") || state.Contains("peaceful") || state.Contains("正常") || state.Contains("和平") || state.Contains("盛世") || state.Contains("繁荣"))
                     {
                         if (!report.ElfKingdom.IsMassacre)
-                            return (true, "✓ 精灵王国盛世繁荣");
-                        return (false, null);
+                            return (true, "✓ 精灵王国盛世繁荣", "✓ Elf Kingdom Peaceful");
+                        return (false, null, null);
                     }
-                    return (true, "✓ 精灵王国已生成");
+                    return (true, "✓ 精灵王国已生成", "✓ Elf Kingdom Generated");
                 }
 
                 case "sokoban":
                 {
-                    if (report.Sokoban == null) return (false, null);
+                    if (report.Sokoban == null) return (false, null, null);
 
                     if (rule.SokobanLevel.HasValue && report.Sokoban.DungeonEntranceLevel != rule.SokobanLevel.Value)
                     {
-                        return (false, null);
+                        return (false, null, null);
                     }
 
                     if (!string.IsNullOrWhiteSpace(rule.SokobanPrize))
@@ -301,26 +296,27 @@ namespace PathosSeedFinder.Core
                                    info.EnglishName.Contains(req, StringComparison.OrdinalIgnoreCase);
                         }
 
-                        string foundPrize = "";
-                        if (MatchesPrize(report.Sokoban.FinalBag)) foundPrize = report.Sokoban.FinalBag!.ChineseName;
-                        else if (MatchesPrize(report.Sokoban.FinalCloak)) foundPrize = report.Sokoban.FinalCloak!.ChineseName;
-                        else if (MatchesPrize(report.Sokoban.FinalAmulet)) foundPrize = report.Sokoban.FinalAmulet!.ChineseName;
-                        else if (MatchesPrize(report.Sokoban.FinalRing)) foundPrize = report.Sokoban.FinalRing!.ChineseName;
-                        else if (MatchesPrize(report.Sokoban.FinalWand)) foundPrize = report.Sokoban.FinalWand!.ChineseName;
+                        SokobanRewardInfo? foundInfo = null;
+                        if (MatchesPrize(report.Sokoban.FinalBag)) foundInfo = report.Sokoban.FinalBag;
+                        else if (MatchesPrize(report.Sokoban.FinalCloak)) foundInfo = report.Sokoban.FinalCloak;
+                        else if (MatchesPrize(report.Sokoban.FinalAmulet)) foundInfo = report.Sokoban.FinalAmulet;
+                        else if (MatchesPrize(report.Sokoban.FinalRing)) foundInfo = report.Sokoban.FinalRing;
+                        else if (MatchesPrize(report.Sokoban.FinalWand)) foundInfo = report.Sokoban.FinalWand;
                         else
                         {
-                            var fl = report.Sokoban.FloorRewards.FirstOrDefault(MatchesPrize);
-                            if (fl != null) foundPrize = fl.ChineseName;
+                            foundInfo = report.Sokoban.FloorRewards.FirstOrDefault(MatchesPrize);
                         }
 
-                        if (!string.IsNullOrEmpty(foundPrize))
+                        if (foundInfo != null)
                         {
-                            return (true, $"✓ 仓库番大奖: {foundPrize}");
+                            string prizeZh = string.IsNullOrEmpty(foundInfo.ChineseName) ? foundInfo.EnglishName : foundInfo.ChineseName;
+                            string prizeEn = string.IsNullOrEmpty(foundInfo.EnglishName) ? foundInfo.ChineseName : foundInfo.EnglishName;
+                            return (true, $"✓ 仓库番大奖: {prizeZh}", $"✓ Sokoban Reward: {prizeEn}");
                         }
-                        return (false, null);
+                        return (false, null, null);
                     }
 
-                    return (true, $"✓ 仓库番 (入口第{report.Sokoban.DungeonEntranceLevel}层)");
+                    return (true, $"✓ 仓库番 (入口第{report.Sokoban.DungeonEntranceLevel}层)", $"✓ Sokoban (Entrance L{report.Sokoban.DungeonEntranceLevel})");
                 }
 
                 case "shop":
@@ -378,23 +374,24 @@ namespace PathosSeedFinder.Core
                         {
                             var best = candidates.OrderBy(s => s.DungeonLevel > 0 ? s.DungeonLevel : s.LevelIndex).First();
                             int lvl = best.DungeonLevel > 0 ? best.DungeonLevel : best.LevelIndex;
-                            string locStr = (best.SiteChinese == "主地牢" || best.SiteChinese == "地牢") ? $"{best.SiteChinese} {lvl}层" : $"{best.SiteChinese} (折算主地牢 {lvl}层)";
-                            return (true, $"✓ {best.ChineseType} ({locStr})");
+                            string locStrZh = (best.SiteChinese == "主地牢" || best.SiteChinese == "地牢") ? $"{best.SiteChinese} {lvl}层" : $"{best.SiteChinese} (折算主地牢 {lvl}层)";
+                            string locStrEn = best.Site.Equals("Dungeon", StringComparison.OrdinalIgnoreCase) ? $"Dungeon L{lvl}" : $"{best.Site} (≈L{lvl})";
+                            return (true, $"✓ {best.ChineseType} ({locStrZh})", $"✓ {best.EnglishType} ({locStrEn})");
                         }
 
-                        return (false, null);
+                        return (false, null, null);
                     }
 
                     if (rule.MinShops.HasValue)
                     {
                         if (report.TotalShops >= rule.MinShops.Value)
                         {
-                            return (true, $"✓ 全局设施 >= {rule.MinShops.Value}处 (实得{report.TotalShops}处)");
+                            return (true, $"✓ 全局设施 >= {rule.MinShops.Value}处 (实得{report.TotalShops}处)", $"✓ Facilities >= {rule.MinShops.Value} (Found {report.TotalShops})");
                         }
-                        return (false, null);
+                        return (false, null, null);
                     }
 
-                    return (true, null);
+                    return (true, null, null);
                 }
 
                 case "artifact_count":
@@ -403,22 +400,23 @@ namespace PathosSeedFinder.Core
                     {
                         if (report.TotalArtifacts >= rule.MinArtifacts.Value)
                         {
-                            return (true, $"✓ 全局神器 >= {rule.MinArtifacts.Value}件 (共{report.TotalArtifacts}件)");
+                            return (true, $"✓ 全局神器 >= {rule.MinArtifacts.Value}件 (共{report.TotalArtifacts}件)", $"✓ Artifacts >= {rule.MinArtifacts.Value} (Total {report.TotalArtifacts})");
                         }
-                        return (false, null);
+                        return (false, null, null);
                     }
-                    return (true, null);
+                    return (true, null, null);
                 }
 
                 default:
-                    return (true, null);
+                    return (true, null, null);
             }
         }
 
         public static bool Matches(SeedReport report, FilterCriteria criteria)
         {
-            var (matched, reasons) = EvaluateReport(report, criteria);
-            report.MatchedReasons = reasons;
+            var (matched, reasonsZh, reasonsEn) = EvaluateReport(report, criteria);
+            report.MatchedReasons = reasonsZh;
+            report.MatchedReasonsEn = reasonsEn;
             return matched;
         }
 

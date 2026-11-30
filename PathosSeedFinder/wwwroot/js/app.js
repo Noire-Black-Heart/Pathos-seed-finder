@@ -213,15 +213,57 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  let lastGameVersion = '';
+
+  function refreshSettingsStatusLabels() {
+    if (isConfiguredState && lastGameVersion) {
+      settingsLabel.textContent = `🎮 ${lastGameVersion}`;
+      settingsCurrentVersion.textContent = `${lastGameVersion} (${I18N.t('settings.mounted')})`;
+    } else if (!isConfiguredState) {
+      settingsLabel.textContent = I18N.t('nav.gamedir.unbound');
+      settingsCurrentVersion.textContent = I18N.t('settings.unconfigured');
+      settingsCurrentPath.textContent = I18N.t('settings.unbound');
+    }
+  }
+
   // Language changed listener to re-render views
   window.addEventListener('pathos:languageChanged', () => {
+    refreshSettingsStatusLabels();
     if (currentReport) {
-      renderReport(currentReport);
+      renderReport(currentReport, { skipMapCatalogReload: true });
+    }
+    if (typeof renderMapFloorOptions === 'function' && currentMapCatalog && currentMapCatalog.length > 0) {
+      renderMapFloorOptions();
+    }
+    if (mapSizeBadge && currentFloorData) {
+      mapSizeBadge.textContent = `${currentFloorData.width} × ${currentFloorData.height} ${I18N.t('map.gridUnit')}`;
+    }
+    if (currentMatches && currentMatches.length > 0 && typeof matchesContainer !== 'undefined') {
+      matchesContainer.innerHTML = '';
+      currentMatches.forEach(r => appendMatchCard(r));
     }
     if (activePreviewSeed && typeof selectMatchForPreview === 'function') {
       selectMatchForPreview(activePreviewSeed);
     }
     if (typeof renderRulesList === 'function') {
+      const toEn = !I18N.isZh();
+      const translateSuggestionVal = (val, list) => {
+        if (!val || !Array.isArray(list)) return val;
+        const clean = val.trim().toLowerCase();
+        const hit = list.find(x =>
+          (x.cn && x.cn.toLowerCase() === clean) ||
+          (x.en && x.en.toLowerCase() === clean)
+        );
+        if (!hit) return val;
+        return toEn ? (hit.en || val) : (hit.cn || val);
+      };
+      if (Array.isArray(conditionRules) && typeof suggestionsData !== 'undefined') {
+        conditionRules.forEach(r => {
+          if (r.artifactName) r.artifactName = translateSuggestionVal(r.artifactName, suggestionsData.artifacts);
+          if (r.sokobanPrize) r.sokobanPrize = translateSuggestionVal(r.sokobanPrize, suggestionsData.sokobanPrizes);
+          if (r.shopType) r.shopType = translateSuggestionVal(r.shopType, suggestionsData.shopTypes);
+        });
+      }
       renderRulesList();
     }
     if (typeof renderPresetsContainer === 'function') {
@@ -273,9 +315,9 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       if (data.isConfigured) {
+        lastGameVersion = data.gameVersion || '';
         settingsDot.className = 'w-2 h-2 rounded-full bg-emerald-500';
-        settingsLabel.textContent = `🎮 ${data.gameVersion}`;
-        settingsCurrentVersion.textContent = `${data.gameVersion} (${I18N.getLanguage() === 'en' ? 'Mounted' : '已挂载'})`;
+        refreshSettingsStatusLabels();
         settingsCurrentVersion.className = 'font-bold text-emerald-400 ml-1';
         settingsCurrentPath.textContent = data.currentPath;
         settingsPathInput.value = data.currentPath;
@@ -464,7 +506,7 @@ document.addEventListener('DOMContentLoaded', () => {
       currentReport = report;
       renderReport(report);
     } catch (err) {
-      alert(`分析失败: ${err.message}`);
+      alert((I18N.isZh() ? '分析失败: ' : 'Analysis failed: ') + err.message);
     } finally {
       btnAnalyzeRun.disabled = false;
       btnAnalyzeRun.classList.remove('opacity-75');
@@ -483,7 +525,9 @@ document.addEventListener('DOMContentLoaded', () => {
       let html = '';
       const renderPrize = (item, icon) => {
         if (!item) return '';
-        const name = isEn ? item.englishName : `<b>${item.chineseName}</b> <span class="text-slate-500 font-mono">(${item.englishName})</span>`;
+        const name = isEn
+          ? (item.englishName || item.chineseName)
+          : `<b>${item.chineseName || item.englishName}</b>`;
         return `<div class="flex items-center gap-1.5"><img src="${getTileUrl(item.glyph || item.englishName)}" class="w-4 h-4 object-contain inline-block shrink-0" onerror="this.style.display='none'"><span>${icon} ${name}</span></div>`;
       };
       if (soko.finalBag) html += renderPrize(soko.finalBag, '🎒');
@@ -547,12 +591,12 @@ document.addEventListener('DOMContentLoaded', () => {
     return `<div class="flex flex-wrap gap-1.5 max-h-[110px] overflow-y-auto pr-1">${chips}</div>`;
   }
 
-  function renderReport(report) {
+  function renderReport(report, options = {}) {
     const isEn = I18N.getLanguage() === 'en';
 
     // 1. Ribbon Info
     document.getElementById('info-seed-text').textContent = report.seedText;
-    document.getElementById('info-seed-code').textContent = `(Code: ${report.seedCode})`;
+    document.getElementById('info-seed-code').textContent = isEn ? `(Code: ${report.seedCode})` : `(代码: ${report.seedCode})`;
     document.getElementById('info-elapsed-time').textContent = `${report.elapsedMs} ms`;
     document.getElementById('info-artifact-count').textContent = isEn ? `${report.totalArtifacts}` : `${report.totalArtifacts} 件`;
     document.getElementById('info-shop-count').textContent = isEn ? `${report.totalShops}` : `${report.totalShops} 处`;
@@ -606,10 +650,12 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       let elfHtml = renderFacilityChips(elfFacilities);
-      if (elf.kingState || elf.artifactState) {
+      const kingText = isEn ? (elf.kingStateEn || '') : (elf.kingState || '');
+      const artText = isEn ? (elf.artifactStateEn || '') : (elf.artifactState || '');
+      if (kingText || artText) {
         elfHtml += `<div class="mt-2 pt-1.5 border-t border-surface-800/80 text-[11px] text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          ${elf.kingState ? `<span>👑 ${elf.kingState}</span>` : ''}
-          ${elf.artifactState ? `<span>✨ ${elf.artifactState}</span>` : ''}
+          ${kingText ? `<span>👑 ${escapeHtml(kingText)}</span>` : ''}
+          ${artText ? `<span>✨ ${escapeHtml(artText)}</span>` : ''}
         </div>`;
       }
       elfDesc.innerHTML = elfHtml;
@@ -635,7 +681,9 @@ document.addEventListener('DOMContentLoaded', () => {
     renderIdentitiesTable(report.identifiedItems || []);
 
     // 5.6. Map Catalog & Floor Loading
-    loadMapCatalog(report.seedText);
+    if (!options.skipMapCatalogReload) {
+      loadMapCatalog(report.seedText);
+    }
 
     // 6. Subtab Shops
     renderShops(report.shops);
@@ -675,7 +723,7 @@ document.addEventListener('DOMContentLoaded', () => {
     tbody.innerHTML = filtered.map(art => {
       const possessionBadge = I18N.formatPossessionBadge(art.possession, art.isLocked, art.isTrapped);
       const holder = I18N.formatHolder(art.holderName, art.holderChinese);
-      const location = I18N.formatLocation(art.site, art.siteChinese, art.levelIndex, art.dungeonLevel, art.subArea);
+      const location = I18N.formatLocation(art.site, art.siteChinese, art.levelIndex, art.dungeonLevel, art.subArea, art.subAreaEn);
       const locBtn = `
         <button type="button" 
                 class="jump-to-artifact-map-btn group/btn px-2.5 py-1 rounded-lg bg-surface-950/80 hover:bg-brand-500/20 text-slate-200 hover:text-brand-300 border border-surface-700/80 hover:border-brand-500/60 transition inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer active:scale-95 text-left"
@@ -692,9 +740,8 @@ document.addEventListener('DOMContentLoaded', () => {
       `;
 
       const nameHtml = isEn
-        ? `<div class="font-bold text-amber-400 font-mono">${art.englishName}</div>`
-        : `<div class="font-bold text-amber-400 font-sans">${art.chineseName}</div>
-           <div class="text-xs text-slate-500 font-mono">${art.englishName}</div>`;
+        ? `<div class="font-bold text-amber-400 font-mono">${escapeHtml(art.englishName || art.chineseName)}</div>`
+        : `<div class="font-bold text-amber-400 font-sans">${escapeHtml(art.chineseName || art.englishName)}</div>`;
 
       return `
         <tr class="hover:bg-surface-850/60 transition">
@@ -913,8 +960,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const isEarly = dLvl <= 10;
       const isTypeEarliest = earliestOfTypeSet.has(s) && (activeShopTypeFilter !== 'all' || !!query || idx === 0);
       const typePrimary = isEn ? (s.englishType || s.chineseType) : (s.chineseType || s.englishType);
-      const typeSecondary = isEn ? (s.chineseType !== s.englishType ? s.chineseType : '') : s.englishType;
-      const locStr = I18N.formatLocation(s.site, s.siteChinese, s.levelIndex, s.dungeonLevel, s.subArea);
+      const locStr = I18N.formatLocation(s.site, s.siteChinese, s.levelIndex, s.dungeonLevel, s.subArea, s.subAreaEn);
       const keeperName = s.merchantName || I18N.t('shops.noKeeper');
 
       return `
@@ -929,7 +975,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 ${escapeHtml(locStr)}
               </span>
             </div>
-            ${typeSecondary ? `<div class="text-xs text-slate-500 font-mono mb-2">${escapeHtml(typeSecondary)}</div>` : ''}
           </div>
           <div class="text-xs pt-2 border-t border-surface-800 flex items-center justify-between gap-2 text-slate-400">
             <span class="truncate">${I18N.t('shops.keeper')} <b class="text-slate-300">${escapeHtml(keeperName)}</b></span>
@@ -1007,8 +1052,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const renderItemCard = (label, item) => {
       const name = isEn 
-        ? `<span class="font-bold text-slate-200 text-sm font-mono">${item?.englishName || I18N.t('soko.none')}</span>`
-        : `<span class="font-bold text-slate-200 text-sm">${item?.chineseName || '无'}</span><span class="text-slate-500 block font-mono text-xs">${item?.englishName || ''}</span>`;
+        ? `<span class="font-bold text-slate-200 text-sm font-mono">${escapeHtml(item?.englishName || item?.chineseName || I18N.t('soko.none'))}</span>`
+        : `<span class="font-bold text-slate-200 text-sm">${escapeHtml(item?.chineseName || item?.englishName || I18N.t('soko.none'))}</span>`;
       return `
         <div class="bg-surface-900 p-3 rounded-lg border border-surface-800 flex items-center space-x-3">
           <img src="${getTileUrl(item?.glyph || item?.englishName)}" class="w-8 h-8 rounded bg-surface-950 p-0.5 border border-surface-700 object-contain shrink-0" onerror="this.style.display='none'">
@@ -1035,8 +1080,8 @@ document.addEventListener('DOMContentLoaded', () => {
         <div class="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
           ${soko.floorRewards.map(r => {
             const rewardName = isEn
-              ? `<span class="font-bold text-slate-200 font-mono">${r.englishName}</span>`
-              : `<span class="font-bold text-slate-200 font-sans">${r.chineseName}</span><span class="text-slate-500 font-mono text-xs ml-1">(${r.englishName})</span>`;
+              ? `<span class="font-bold text-slate-200 font-mono">${escapeHtml(r.englishName || r.chineseName)}</span>`
+              : `<span class="font-bold text-slate-200 font-sans">${escapeHtml(r.chineseName || r.englishName)}</span>`;
             return `
               <div class="bg-surface-900 p-2.5 rounded-lg border border-surface-800 flex items-center justify-between">
                 <div>
@@ -1133,14 +1178,12 @@ document.addEventListener('DOMContentLoaded', () => {
       const seriesName = I18N.formatSeriesName(item);
 
       const apparentHtml = isEn
-        ? `<div class="font-bold text-slate-100 font-mono text-sm">${item.apparentNameEn}</div>`
-        : `<div class="font-bold text-slate-100 font-sans text-sm">${item.apparentNameCn}</div>
-           <div class="text-[11px] text-slate-400 font-mono">${item.apparentNameEn}</div>`;
+        ? `<div class="font-bold text-slate-100 font-mono text-sm">${escapeHtml(item.apparentNameEn || item.apparentNameCn)}</div>`
+        : `<div class="font-bold text-slate-100 font-sans text-sm">${escapeHtml(item.apparentNameCn || item.apparentNameEn)}</div>`;
 
       const trueHtml = isEn
-        ? `<div class="font-bold text-amber-300 font-mono text-sm">${item.trueNameEn}</div>`
-        : `<div class="font-bold text-amber-300 font-sans text-sm">${item.trueNameCn}</div>
-           <div class="text-[11px] text-slate-400 font-mono">${item.trueNameEn}</div>`;
+        ? `<div class="font-bold text-amber-300 font-mono text-sm">${escapeHtml(item.trueNameEn || item.trueNameCn)}</div>`
+        : `<div class="font-bold text-amber-300 font-sans text-sm">${escapeHtml(item.trueNameCn || item.trueNameEn)}</div>`;
 
       return `
         <tr class="hover:bg-surface-850/60 transition">
@@ -1481,9 +1524,7 @@ document.addEventListener('DOMContentLoaded', () => {
         itemEl.setAttribute('data-index', idx);
 
         const mainName = isEn ? (item.en || item.cn || '') : (item.cn || item.en || '');
-        const subName = isEn ? (item.cn || '') : (item.en || '');
         const mainDisplay = highlightMatch(mainName, query);
-        const subDisplay = subName ? highlightMatch(subName, query) : '';
 
         const glyphName = item.glyph || item.en || '';
         const tileUrl = glyphName ? getTileUrl(glyphName) : '';
@@ -1508,7 +1549,6 @@ document.addEventListener('DOMContentLoaded', () => {
             ${iconHtml}
             <div class="truncate">
               <span class="font-semibold text-slate-100">${mainDisplay}</span>
-              ${subName ? `<span class="text-[11px] text-slate-400 font-mono ml-1.5">(${subDisplay})</span>` : ''}
             </div>
           </div>
           <span class="text-[10px] text-brand-400 font-mono opacity-80 shrink-0">${isEn ? 'Select ↵' : '选择 ↵'}</span>
@@ -1785,7 +1825,7 @@ document.addEventListener('DOMContentLoaded', () => {
               <input type="checkbox" class="rule-allow-carried rounded border-surface-700 bg-surface-900 text-brand-500 focus:ring-0 cursor-pointer" ${rule.allowCarried !== false ? 'checked' : ''}>
               <span class="font-medium">${I18N.t('rule.allowCarriedLabel')}</span>
             </label>
-            <span class="text-[10px] text-slate-500 font-mono rule-carried-status">${rule.allowCarried !== false ? (I18N.isZh() ? '允许Boss/小怪持有' : 'Boss drops allowed') : (I18N.isZh() ? '仅限地面/宝箱' : 'Ground/Chest only')}</span>
+            <span class="text-[10px] text-slate-500 font-mono rule-carried-status">${rule.allowCarried !== false ? (I18N.isZh() ? '允许首领/小怪持有' : 'Boss drops allowed') : (I18N.isZh() ? '仅限地面/宝箱' : 'Ground/Chest only')}</span>
           </div>
         `;
       } else if (rule.type === 'minetown') {
@@ -1863,7 +1903,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 <option value="" ${!rule.site ? 'selected' : ''}>${I18N.t('rule.siteAny')}</option>
                 <option value="Dungeon" ${rule.site === 'Dungeon' ? 'selected' : ''}>${I18N.t('rule.siteDungeon')}</option>
                 <option value="Mines" ${rule.site === 'Mines' ? 'selected' : ''}>${I18N.t('rule.siteMines')}</option>
-                <option value="Underdeep" ${rule.site === 'Underdeep' ? 'selected' : ''}>${I18N.isZh() ? '地城 (Underdeep)' : 'Underdeep'}</option>
+                <option value="Underdeep" ${rule.site === 'Underdeep' ? 'selected' : ''}>${I18N.t('rule.siteUnderdeep')}</option>
                 <option value="Elf Kingdom" ${rule.site === 'Elf Kingdom' ? 'selected' : ''}>${I18N.t('rule.siteElf')}</option>
               </select>
             </div>
@@ -1962,14 +2002,14 @@ document.addEventListener('DOMContentLoaded', () => {
             const st = body.querySelector('.rule-carried-status');
             if (st) {
               st.textContent = e.target.checked 
-                ? (I18N.isZh() ? '允许Boss/小怪持有' : 'Boss drops allowed') 
+                ? (I18N.isZh() ? '允许首领/小怪持有' : 'Boss drops allowed') 
                 : (I18N.isZh() ? '仅限地面/宝箱' : 'Ground/Chest only');
             }
           });
         }
 
-        attachAutocomplete(nameInput, toggleBtn, dropdownEl, () => suggestionsData.artifacts, (item) => {
-          rule.artifactName = item.cn || item;
+        attachAutocomplete(nameInput, toggleBtn, dropdownEl, () => suggestionsData.artifacts, (item, chosen) => {
+          rule.artifactName = chosen || (I18N.isZh() ? (item.cn || item) : (item.en || item));
           updateBadgeIcon(rule.artifactName);
         }, '🗡️');
       } else if (rule.type === 'minetown') {
@@ -1991,8 +2031,8 @@ document.addEventListener('DOMContentLoaded', () => {
           });
         });
 
-        attachAutocomplete(prizeInput, toggleBtn, dropdownEl, () => suggestionsData.sokobanPrizes, (item) => {
-          rule.sokobanPrize = item.cn || item;
+        attachAutocomplete(prizeInput, toggleBtn, dropdownEl, () => suggestionsData.sokobanPrizes, (item, chosen) => {
+          rule.sokobanPrize = chosen || (I18N.isZh() ? (item.cn || item) : (item.en || item));
         }, '📦');
       } else if (rule.type === 'shop') {
         const shopInput = body.querySelector('.rule-shop-type');
@@ -2005,8 +2045,8 @@ document.addEventListener('DOMContentLoaded', () => {
         maxLevelInput.addEventListener('input', (e) => { rule.maxLevel = e.target.value; });
         siteSelect.addEventListener('change', (e) => { rule.site = e.target.value; });
 
-        attachAutocomplete(shopInput, toggleBtn, dropdownEl, () => suggestionsData.shopTypes, (item) => {
-          rule.shopType = item.cn || item;
+        attachAutocomplete(shopInput, toggleBtn, dropdownEl, () => suggestionsData.shopTypes, (item, chosen) => {
+          rule.shopType = chosen || (I18N.isZh() ? (item.cn || item) : (item.en || item));
         }, '🏪');
       } else if (rule.type === 'artifact_count') {
         const minArtInput = body.querySelector('.rule-min-artifacts');
@@ -2352,7 +2392,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <div class="text-center py-12 bg-surface-900 border border-surface-800 rounded-2xl text-slate-400">
           <div class="text-2xl mb-1">🔍</div>
           <div>${I18N.isZh() ? `未能在测试的 ${tested} 个种子中找到完全匹配的项` : `No matches found among the ${tested} tested seeds`}</div>
-          <div class="text-xs text-slate-500 mt-1">${I18N.isZh() ? '建议适当放宽深度或切换为“任一满足 (Match Any)”模式' : 'Try relaxing constraints or switching to "Match Any" mode'}</div>
+          <div class="text-xs text-slate-500 mt-1">${I18N.isZh() ? '建议适当放宽深度或将部分条件切换为“备选”模式' : 'Try relaxing constraints or switching some conditions to "ANY" mode'}</div>
         </div>
       `;
     }
@@ -2364,28 +2404,32 @@ document.addEventListener('DOMContentLoaded', () => {
     card.className = 'match-result-row group relative bg-surface-900 border border-surface-800 hover:border-brand-500/80 rounded-xl p-3 shadow-md transition cursor-pointer select-none';
     card.setAttribute('data-seed', report.seedText);
 
+    const isEn = I18N.getLanguage() === 'en';
+    const rawReasons = isEn
+      ? ((report.matchedReasonsEn && report.matchedReasonsEn.length > 0) ? report.matchedReasonsEn : report.matchedReasons)
+      : report.matchedReasons;
+
     // Matched tags summary
-    const reasons = (report.matchedReasons && report.matchedReasons.length > 0)
-      ? report.matchedReasons.slice(0, 3).map(r => {
+    const reasons = (rawReasons && rawReasons.length > 0)
+      ? rawReasons.slice(0, 3).map(r => {
           const isOpt = r.includes('[备选]') || r.includes('[Optional]');
           const bgCls = isOpt
             ? 'bg-amber-950/80 text-amber-300 border-amber-700/80'
             : 'bg-emerald-950/80 text-emerald-400 border-emerald-800';
           return `<span class="inline-block px-1.5 py-0.5 rounded ${bgCls} border text-[10px] font-medium">${I18N.escapeHtml(r)}</span>`;
         }).join('')
-      : '<span class="inline-block px-1.5 py-0.5 rounded bg-surface-950 text-amber-400 border border-surface-800 text-[10px]">✓ 符合条件</span>';
+      : `<span class="inline-block px-1.5 py-0.5 rounded bg-surface-950 text-amber-400 border border-surface-800 text-[10px]">${isEn ? '✓ Matched' : '✓ 符合条件'}</span>`;
 
     // Top 3 artifact sprites
-    const isEn = I18N.getLanguage() === 'en';
     const artSprites = (report.artifacts || []).slice(0, 3).map(a => `
-      <img src="${getTileUrl(a.glyph || a.englishName)}" class="w-4 h-4 object-contain inline-block shrink-0 rounded bg-surface-950 p-0.5" title="${isEn ? a.englishName : a.chineseName} (D${a.dungeonLevel})" onerror="this.style.display='none'">
+      <img src="${getTileUrl(a.glyph || a.englishName)}" class="w-4 h-4 object-contain inline-block shrink-0 rounded bg-surface-950 p-0.5" title="${isEn ? a.englishName : (a.chineseName || a.englishName)} (${isEn ? 'D' + a.dungeonLevel : a.dungeonLevel + '层'})" onerror="this.style.display='none'">
     `).join('');
 
     card.innerHTML = `
       <div class="flex items-center justify-between gap-2 mb-1.5">
         <div class="flex items-center gap-1.5 min-w-0">
           <span class="font-mono text-sm font-bold text-amber-400 truncate">${report.seedText}</span>
-          <span class="text-[10px] px-1 rounded bg-surface-950 text-slate-400 font-mono">D1-40</span>
+          <span class="text-[10px] px-1 rounded bg-surface-950 text-slate-400 font-mono">${isEn ? 'D1-40' : '1-40层'}</span>
         </div>
         <div class="flex items-center gap-1">
           <button type="button" class="btn-row-copy p-1 rounded hover:bg-surface-800 text-slate-400 hover:text-white text-xs transition" title="${isEn ? 'Copy Seed' : '复制种子'}">
@@ -2480,8 +2524,11 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     // Matched Tags
-    if (report.matchedReasons && report.matchedReasons.length > 0) {
-      previewMatchedTags.innerHTML = report.matchedReasons.map(r => {
+    const previewReasons = isEn
+      ? ((report.matchedReasonsEn && report.matchedReasonsEn.length > 0) ? report.matchedReasonsEn : report.matchedReasons)
+      : report.matchedReasons;
+    if (previewReasons && previewReasons.length > 0) {
+      previewMatchedTags.innerHTML = previewReasons.map(r => {
         const isOpt = r.includes('[备选]') || r.includes('[Optional]');
         const bgCls = isOpt
           ? 'bg-amber-950/80 text-amber-300 border-amber-600/70 shadow-amber-950/20'
@@ -2548,15 +2595,15 @@ document.addEventListener('DOMContentLoaded', () => {
         const iconUrl = getTileUrl(art.glyph || art.englishName);
         const possessionBadge = I18N.formatPossessionBadge(art.possession, art.isLocked, art.isTrapped);
         const nameHtml = isEn
-          ? `<div class="font-bold text-slate-200 truncate font-mono">${art.englishName}</div>`
-          : `<div class="font-bold text-slate-200 truncate">${art.chineseName}</div><div class="text-[10px] text-slate-500 font-mono truncate">${art.englishName}</div>`;
+          ? `<div class="font-bold text-slate-200 truncate font-mono">${escapeHtml(art.englishName || art.chineseName)}</div>`
+          : `<div class="font-bold text-slate-200 truncate">${escapeHtml(art.chineseName || art.englishName)}</div>`;
         const siteName = isEn ? (art.site || art.siteChinese) : (art.siteChinese || art.site);
 
         return `
           <div class="flex items-center justify-between p-2 rounded-xl bg-surface-950/70 border border-surface-800/80 text-xs hover:border-surface-700 transition">
             <div class="flex items-center gap-2 min-w-0">
               <span class="px-1.5 py-0.5 rounded bg-surface-900 text-amber-400 font-mono font-bold text-[10px] shrink-0">
-                D${art.dungeonLevel}
+                ${isEn ? `D${art.dungeonLevel}` : `${art.dungeonLevel}层`}
               </span>
               <img src="${iconUrl}" class="w-5 h-5 object-contain shrink-0" onerror="this.style.display='none'">
               <div class="min-w-0">
@@ -3080,7 +3127,10 @@ document.addEventListener('DOMContentLoaded', () => {
           </div>`;
         }
         if (hit) {
-          tipHtml += `<div class="text-slate-300">${hit.tooltip || (isEn ? `Coords: (${tileX}, ${tileY})` : `坐标: (${tileX}, ${tileY})`)}</div>`;
+          const tileTip = isEn
+            ? (hit.tooltipEn || `Coords: (${tileX}, ${tileY})`)
+            : (hit.tooltip || `坐标: (${tileX}, ${tileY})`);
+          tipHtml += `<div class="text-slate-300">${escapeHtml(tileTip)}</div>`;
         } else if (shopHit) {
           tipHtml += `<div class="text-slate-400 text-[11px]">${isEn ? `Coords: (${shopHit.globalX}, ${shopHit.globalY})` : `坐标: (${shopHit.globalX}, ${shopHit.globalY})`}</div>`;
         }
@@ -3270,6 +3320,33 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  function renderMapFloorOptions() {
+    if (!mapFloorSelect || !currentMapCatalog || currentMapCatalog.length === 0) return;
+    const prevValue = mapFloorSelect.value;
+    const isEn = !I18N.isZh();
+    const groups = {};
+    currentMapCatalog.forEach(m => {
+      const gName = isEn ? (m.groupEn || m.group) : m.group;
+      if (!groups[gName]) groups[gName] = [];
+      groups[gName].push(m);
+    });
+
+    let html = '';
+    Object.keys(groups).forEach(gName => {
+      html += `<optgroup label="${escapeHtml(gName)}">`;
+      groups[gName].forEach(m => {
+        const dName = isEn ? (m.displayNameEn || m.displayName) : m.displayName;
+        html += `<option value="${escapeHtml(m.id)}">${escapeHtml(dName)} (${m.width}×${m.height})</option>`;
+      });
+      html += `</optgroup>`;
+    });
+
+    mapFloorSelect.innerHTML = html;
+    if (prevValue && currentMapCatalog.some(m => m.id === prevValue)) {
+      mapFloorSelect.value = prevValue;
+    }
+  }
+
   async function loadMapCatalog(seed) {
     try {
       const res = await fetch(`/api/map/catalog?seed=${encodeURIComponent(seed)}`);
@@ -3277,24 +3354,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const data = await res.json();
       currentMapCatalog = data.maps || [];
 
-      const groups = {};
-      currentMapCatalog.forEach(m => {
-        if (!groups[m.group]) groups[m.group] = [];
-        groups[m.group].push(m);
-      });
-
-      let html = '';
-      Object.keys(groups).forEach(gName => {
-        html += `<optgroup label="${gName}">`;
-        groups[gName].forEach(m => {
-          html += `<option value="${m.id}">${m.displayName} (${m.width}×${m.height})</option>`;
-        });
-        html += `</optgroup>`;
-      });
-
-      if (mapFloorSelect) {
-        mapFloorSelect.innerHTML = html;
-      }
+      renderMapFloorOptions();
 
       if (currentMapCatalog.length > 0) {
         loadFloorMap(seed, currentMapCatalog[0].id);

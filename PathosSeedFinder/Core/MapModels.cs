@@ -7,7 +7,9 @@ namespace PathosSeedFinder.Core
         public string Id { get; set; } = "";
         public string RawName { get; set; } = "";
         public string DisplayName { get; set; } = "";
+        public string DisplayNameEn { get; set; } = "";
         public string Group { get; set; } = "";
+        public string GroupEn { get; set; } = "";
         public string Site { get; set; } = "";
         public string SiteChinese { get; set; } = "";
         public int LevelIndex { get; set; }
@@ -44,6 +46,7 @@ namespace PathosSeedFinder.Core
         public bool? TrapRevealed { get; set; }
         public string? PrimaryGlyph { get; set; }
         public string? Tooltip { get; set; }
+        public string? TooltipEn { get; set; }
     }
 
     public class ShopMarkerData
@@ -58,6 +61,7 @@ namespace PathosSeedFinder.Core
         public string? MerchantGender { get; set; }
         public string Glyph { get; set; } = "";
         public string Tooltip { get; set; } = "";
+        public string TooltipEn { get; set; } = "";
         public bool IsShrineOrStation { get; set; }
         public int? ZoneLeft { get; set; }
         public int? ZoneTop { get; set; }
@@ -91,7 +95,9 @@ namespace PathosSeedFinder.Core
         public string MapId { get; set; } = "";
         public string MapName { get; set; } = "";
         public string DisplayName { get; set; } = "";
+        public string DisplayNameEn { get; set; } = "";
         public string Group { get; set; } = "";
+        public string GroupEn { get; set; } = "";
         public int Width { get; set; }
         public int Height { get; set; }
         public int Left { get; set; }

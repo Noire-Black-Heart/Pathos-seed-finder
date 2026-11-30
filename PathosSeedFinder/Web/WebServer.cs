@@ -82,19 +82,22 @@ namespace PathosSeedFinder.Web
             Console.ResetColor();
             Console.WriteLine();
 
-            // Auto open browser
-            Task.Run(async () =>
+            // Auto open browser unless --no-browser is specified
+            if (!Array.Exists(args, a => a.Equals("--no-browser", StringComparison.OrdinalIgnoreCase)))
             {
-                await Task.Delay(600);
-                try
+                Task.Run(async () =>
                 {
-                    Process.Start(new ProcessStartInfo($"http://127.0.0.1:{port}/")
+                    await Task.Delay(600);
+                    try
                     {
-                        UseShellExecute = true
-                    });
-                }
-                catch { }
-            });
+                        Process.Start(new ProcessStartInfo($"http://127.0.0.1:{port}/")
+                        {
+                            UseShellExecute = true
+                        });
+                    }
+                    catch { }
+                });
+            }
 
             // Start listener loop in background task
             var listenTask = Task.Run(async () =>

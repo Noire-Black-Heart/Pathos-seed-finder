@@ -124,6 +124,7 @@ namespace PathosSeedFinder.Core
             bool elfKingFound = false;
             bool elfKingCarriesArtifact = false;
             string elfArtifactName = "";
+            string elfArtifactNameEn = "";
             bool elfSiteDetected = false;
 
             // 1. Scan Artifacts
@@ -196,6 +197,7 @@ namespace PathosSeedFinder.Core
                         Site = loc.Site,
                         SiteChinese = loc.SiteChinese,
                         SubArea = loc.SubArea,
+                        SubAreaEn = loc.SubAreaEn,
                         LevelIndex = loc.LevelIndex,
                         MapRawName = mapRawName
                     };
@@ -366,6 +368,7 @@ namespace PathosSeedFinder.Core
                                         elfKingCarriesArtifact = true;
                                         string aName = (string)(da.Item.Name ?? "");
                                         elfArtifactName = trans.TranslateItem(aName);
+                                        elfArtifactNameEn = aName;
                                     }
                                 }
                             }
@@ -430,6 +433,7 @@ namespace PathosSeedFinder.Core
                                     Site = loc.Site,
                                     SiteChinese = loc.SiteChinese,
                                     SubArea = loc.SubArea,
+                                SubAreaEn = loc.SubAreaEn,
                                     MapRawName = mapRawName,
                                     LevelIndex = loc.LevelIndex,
                                     MerchantName = nearestMerchant,
@@ -573,9 +577,15 @@ namespace PathosSeedFinder.Core
                     KingState = isElfMassacre
                         ? (!string.IsNullOrEmpty(elfArtifactName) ? $"佩戴专属神器【{elfArtifactName}】全副武装坐镇迎战" : "全副武装高度戒备")
                         : "坐镇王座，友好中立",
+                    KingStateEn = isElfMassacre
+                        ? (!string.IsNullOrEmpty(elfArtifactNameEn) ? $"Wielding [{elfArtifactNameEn}], armed for battle" : "Fully armed on high alert")
+                        : "Seated on throne, friendly & neutral",
                     ArtifactState = isElfMassacre
                         ? (!string.IsNullOrEmpty(elfArtifactName) ? $"由精灵王亲自装备武装携带【{elfArtifactName}】" : "由精灵王随身武装携带")
-                        : "置于王宫宴会大厅长桌之上陈列供奉"
+                        : "置于王宫宴会大厅长桌之上陈列供奉",
+                    ArtifactStateEn = isElfMassacre
+                        ? (!string.IsNullOrEmpty(elfArtifactNameEn) ? $"Carried by the Elf King [{elfArtifactNameEn}]" : "Carried by the Elf King")
+                        : "Displayed on the palace banquet table"
                 };
             }
 
@@ -661,14 +671,14 @@ namespace PathosSeedFinder.Core
                 // Case 1: Minetown
                 if (mapClean.Contains("Minetown", StringComparison.OrdinalIgnoreCase))
                 {
-                    return new MapLocation("Mines", trans.TranslateSite("Mines"), 1, trans.TranslateSite("Minetown"));
+                    return new MapLocation("Mines", trans.TranslateSite("Mines"), 1, trans.TranslateSite("Minetown"), "Minetown");
                 }
 
                 // Case 2: Mines levels 1 to 5 (mapRawName is "_Mines_ 1" ... "_Mines_ 5")
                 var minesMatch = System.Text.RegularExpressions.Regex.Match(mapRawName, @"Mines\D*(\d+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                 if (minesMatch.Success && int.TryParse(minesMatch.Groups[1].Value, out int floorNum))
                 {
-                    return new MapLocation("Mines", trans.TranslateSite("Mines"), floorNum, "");
+                    return new MapLocation("Mines", trans.TranslateSite("Mines"), floorNum, "", "");
                 }
 
                 // Case 3: Underdeep levels (below Mines 5)
@@ -686,9 +696,19 @@ namespace PathosSeedFinder.Core
 
                 int underIdx = Array.FindIndex(underdeepMaps, m => m.Equals(mapClean, StringComparison.OrdinalIgnoreCase));
                 int floor = underIdx >= 0 ? underIdx + 1 : Math.Max(1, rawLevelIndex - 6);
-                string subArea = trans.TranslateSite(mapClean);
+                string subArea = mapClean switch
+                {
+                    "Underpeaks" => "地城通路",
+                    "Underlimits" => "地城边境",
+                    "Undertown" => "地下城",
+                    "Underbarracks" => "地城兵营",
+                    "Deepwilds" => "地下荒野",
+                    "Deepruins" => "地下废墟",
+                    "Deephall" => "地下大厅",
+                    _ => trans.TranslateSite(mapClean)
+                };
 
-                return new MapLocation("Underdeep", "地城", floor, subArea);
+                return new MapLocation("Underdeep", "地城", floor, subArea, mapClean);
             }
 
             if (siteClean.Equals("Dungeon", StringComparison.OrdinalIgnoreCase) || IsMainDungeonMap(mapRawName))
@@ -707,11 +727,19 @@ namespace PathosSeedFinder.Core
                     "caves" => "洞穴",
                     _ => string.IsNullOrEmpty(suffix) ? "" : trans.TranslateSite(suffix)
                 };
+                string subAreaEn = suffix.ToLowerInvariant() switch
+                {
+                    "attic" => "Attic",
+                    "cellar" => "Cellar",
+                    "trove" => "Trove",
+                    "caves" => "Caves",
+                    _ => suffix
+                };
 
-                return new MapLocation("Dungeon", "主地牢", floor, subArea);
+                return new MapLocation("Dungeon", "主地牢", floor, subArea, subAreaEn);
             }
 
-            return new MapLocation(siteClean, trans.TranslateSite(siteClean), rawLevelIndex, "");
+            return new MapLocation(siteClean, trans.TranslateSite(siteClean), rawLevelIndex, "", "");
         }
 
         private static void ExtractIdentifiedItems(SeedReport report, PathosContext ctx)
