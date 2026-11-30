@@ -86,9 +86,16 @@ def extract_installer(exe_path, extract_dir):
                 "/SUPPRESSMSGBOXES",
                 "/NORESTART",
                 "/NOICONS",
+                "/CLOSEAPPLICATIONS",
                 f"/DIR={extract_dir}",
             ],
             check=True,
+        )
+        # Ensure PathosGame.exe didn't auto-launch as a post-install step
+        subprocess.run(
+            ["taskkill", "/F", "/IM", "PathosGame.exe"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
         )
         return
 
@@ -123,7 +130,7 @@ def main():
 
     url = find_installer_url()
 
-    with tempfile.TemporaryDirectory(prefix="pathos-ci-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="pathos-ci-", ignore_cleanup_errors=True) as tmp:
         exe_path = os.path.join(tmp, "PathosSetup.exe")
         extract_dir = os.path.join(tmp, "extracted")
         os.makedirs(extract_dir, exist_ok=True)
