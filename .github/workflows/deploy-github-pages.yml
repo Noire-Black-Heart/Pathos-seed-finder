@@ -19,6 +19,7 @@ jobs:
   build:
     # Use windows-latest so Inno Setup 6.4+ PathosSetup.exe can be unpacked cleanly via innounp / native /VERYSILENT
     runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

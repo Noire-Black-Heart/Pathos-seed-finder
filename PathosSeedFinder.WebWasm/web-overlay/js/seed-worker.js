@@ -1,9 +1,10 @@
-// Module Web Worker running an isolated .NET 10 WebAssembly instance for lock-free parallel seed filtering.
+// Module Web Worker running an isolated .NET 10 AOT WebAssembly instance in a persistent reusable pool.
 import { dotnet } from '../_framework/dotnet.js';
 
 let wasmBridge = null;
 let runtimePromise = null;
 let initialized = false;
+let activeCriteriaJson = '';
 
 async function ensureRuntime() {
   if (runtimePromise) return runtimePromise;
@@ -36,25 +37,40 @@ self.onmessage = async (ev) => {
         initialized = true;
       }
       wasmBridge.SetSettings(msg.tileset || 'sonyvanda', msg.language || 'zh');
-      wasmBridge.PrepareFilter(msg.criteriaJson);
-      self.postMessage({ type: 'ready' });
+      if (msg.criteriaJson && msg.criteriaJson !== activeCriteriaJson) {
+        wasmBridge.PrepareFilter(msg.criteriaJson);
+        activeCriteriaJson = msg.criteriaJson;
+      }
+      self.postMessage({ type: 'ready', jobId: msg.jobId || 0 });
+    } else if (msg.type === 'prepareJob') {
+      await ensureRuntime();
+      wasmBridge.SetSettings(msg.tileset || 'sonyvanda', msg.language || 'zh');
+      if (msg.criteriaJson !== activeCriteriaJson) {
+        wasmBridge.PrepareFilter(msg.criteriaJson);
+        activeCriteriaJson = msg.criteriaJson;
+      }
+      self.postMessage({ type: 'jobReady', jobId: msg.jobId });
     } else if (msg.type === 'runBatch') {
       const rawJson = wasmBridge.TestSeedBatch(msg.prefix, msg.startNum, msg.count);
       const result = JSON.parse(rawJson);
       self.postMessage({
         type: 'batchResult',
+        jobId: msg.jobId,
         tested: result.tested,
         lastSeed: result.lastSeed,
         matches: result.matches
       });
-    } else if (msg.type === 'finish') {
-      self.postMessage({ type: 'finished' });
+    } else if (msg.type === 'setSettings') {
+      if (wasmBridge && initialized) {
+        wasmBridge.SetSettings(msg.tileset || 'sonyvanda', msg.language || 'zh');
+      }
     }
   } catch (err) {
     const errText = err && (err.stack || err.message) ? (err.stack || err.message) : String(err);
     console.error('[seed-worker] error:', errText);
     self.postMessage({
       type: 'error',
+      jobId: msg.jobId || 0,
       error: errText
     });
   }

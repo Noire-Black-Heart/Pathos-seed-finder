@@ -19,7 +19,8 @@ let codexBytesCache = null;
 let dictTextCache = '';
 let gameVersion = 'WebAssembly';
 let wasmExports = null;
-let activeWorkers = [];
+const workerPool = []; // Persistent reusable slots: { worker, readyPromise, ready }
+let currentJobId = 0;
 
 function resolveAsset(relPath) {
   return new URL(relPath, BASE_URL).href;
@@ -357,7 +358,18 @@ function adaptWebModeUI() {
 
   const badge = document.querySelector('header span.rounded-full');
   if (badge && badge.textContent.includes('WebGUI')) {
-    badge.textContent = 'WebWasm v1.1';
+    badge.textContent = 'WebWasm AOT';
+  }
+
+  // Gently pre-warm workers when user switches to Find / Roll tab
+  const findTabBtn = document.getElementById('tab-find-btn');
+  if (findTabBtn) {
+    findTabBtn.addEventListener('click', () => {
+      const threadsInput = document.getElementById('filter-threads');
+      const hwCores = Math.max(1, navigator.hardwareConcurrency || 4);
+      const count = threadsInput ? parseInt(threadsInput.value, 10) || computeSmartDefaultThreads(hwCores) : computeSmartDefaultThreads(hwCores);
+      prewarmWorkerPool(Math.min(count, hwCores));
+    });
   }
 
   const subtitle = document.querySelector('#settings-modal p[data-i18n="settings.subtitle"]');
@@ -422,15 +434,78 @@ function buildCriteriaFromQuery(params) {
   return criteria;
 }
 
-function terminateAllWorkers() {
-  for (const w of activeWorkers) {
-    try { w.terminate(); } catch {}
+function getVersionWorkerUrl() {
+  const versionBase = activeVersion ? activeVersion.basePath : '';
+  return resolveAsset(versionBase ? `${versionBase}seed-worker.js` : 'js/seed-worker.js');
+}
+
+function createWorkerSlot() {
+  const worker = new Worker(getVersionWorkerUrl(), { type: 'module' });
+  const slot = { worker, ready: false, readyPromise: null };
+  const tileset = normalizeTileset(localStorage.getItem(STORAGE_TILESET_KEY) || 'sonyvanda');
+  const language = localStorage.getItem(STORAGE_LANG_KEY) || 'zh';
+
+  slot.readyPromise = new Promise((resolve, reject) => {
+    const onInitMsg = (ev) => {
+      const d = ev.data;
+      if (!d) return;
+      if (d.type === 'ready') {
+        worker.removeEventListener('message', onInitMsg);
+        worker.removeEventListener('error', onInitErr);
+        slot.ready = true;
+        resolve(slot);
+      } else if (d.type === 'error') {
+        worker.removeEventListener('message', onInitMsg);
+        worker.removeEventListener('error', onInitErr);
+        reject(new Error(d.error || 'Worker init failed'));
+      }
+    };
+    const onInitErr = (err) => {
+      worker.removeEventListener('message', onInitMsg);
+      worker.removeEventListener('error', onInitErr);
+      reject(err);
+    };
+    worker.addEventListener('message', onInitMsg);
+    worker.addEventListener('error', onInitErr);
+    worker.postMessage({
+      type: 'init',
+      codexBytes: codexBytesCache,
+      dictText: dictTextCache,
+      tileset,
+      language
+    });
+  });
+
+  return slot;
+}
+
+function acquireWorkerSlots(needed) {
+  const count = Math.max(1, needed);
+  while (workerPool.length < count) {
+    workerPool.push(createWorkerSlot());
   }
-  activeWorkers = [];
+  return workerPool.slice(0, count);
+}
+
+function prewarmWorkerPool(targetCount) {
+  if (!codexBytesCache || typeof Worker === 'undefined') return;
+  const hwCores = Math.max(1, navigator.hardwareConcurrency || 4);
+  const count = Math.max(1, Math.min(targetCount || computeSmartDefaultThreads(hwCores), hwCores));
+  acquireWorkerSlots(count);
+}
+
+function syncSettingsToWorkers(tileset, language) {
+  for (const slot of workerPool) {
+    if (slot.ready) {
+      try {
+        slot.worker.postMessage({ type: 'setSettings', tileset, language });
+      } catch {}
+    }
+  }
 }
 
 function startFilterStream(apiUrl, emit, fail) {
-  terminateAllWorkers();
+  const jobId = ++currentJobId;
 
   const params = apiUrl.searchParams;
   const criteria = buildCriteriaFromQuery(params);
@@ -453,34 +528,42 @@ function startFilterStream(apiUrl, emit, fail) {
   let matchedTotal = 0;
   let lastSeedSeen = '--';
   let doneWorkers = 0;
-  let readyWorkers = 0;
   let lastProgressEmit = 0;
-  const startTime = performance.now();
-  const steadyBatchSize = totalCount <= 60 ? 2 : 4;
+  let searchClockStart = 0;
+  const steadyBatchSize = totalCount <= 60 ? 2 : (totalCount <= 500 ? 4 : 8);
 
-  const versionBase = activeVersion ? activeVersion.basePath : '';
-  const workerUrl = resolveAsset(versionBase ? `${versionBase}seed-worker.js` : 'js/seed-worker.js');
+  const slots = acquireWorkerSlots(workerCount);
+  const listeners = [];
+
+  function detachAll() {
+    for (const { worker, onMsg, onErr } of listeners) {
+      try { worker.removeEventListener('message', onMsg); } catch {}
+      try { worker.removeEventListener('error', onErr); } catch {}
+    }
+    listeners.length = 0;
+  }
 
   function dispatchNext(worker, firstBatch = false) {
-    if (cancelled) return;
+    if (cancelled || jobId !== currentJobId) return false;
     if (nextOffset >= totalCount) {
-      worker.postMessage({ type: 'finish' });
-      return;
+      return false;
     }
+    if (!searchClockStart) searchClockStart = performance.now();
     const desired = firstBatch ? 1 : steadyBatchSize;
     const count = Math.min(desired, totalCount - nextOffset);
     const batchStart = (startSeed + nextOffset) | 0;
     nextOffset += count;
-    worker.postMessage({ type: 'runBatch', prefix, startNum: batchStart, count });
+    worker.postMessage({ type: 'runBatch', jobId, prefix, startNum: batchStart, count });
+    return true;
   }
 
-  function finishIfAllDone() {
-    if (cancelled) return;
+  function markWorkerDone() {
+    if (cancelled || jobId !== currentJobId) return;
     doneWorkers++;
     if (doneWorkers >= workerCount) {
-      const elapsedMs = Math.max(1, Math.round(performance.now() - startTime));
+      detachAll();
+      const elapsedMs = Math.max(1, Math.round(performance.now() - (searchClockStart || performance.now())));
       const speed = Math.round((testedTotal / (elapsedMs / 1000)) * 10) / 10;
-      terminateAllWorkers();
       emit({
         type: 'done',
         totalTested: testedTotal,
@@ -492,16 +575,19 @@ function startFilterStream(apiUrl, emit, fail) {
     }
   }
 
-  for (let i = 0; i < workerCount; i++) {
-    const worker = new Worker(workerUrl, { type: 'module' });
-    activeWorkers.push(worker);
+  for (let i = 0; i < slots.length; i++) {
+    const slot = slots[i];
+    const worker = slot.worker;
 
-    worker.onmessage = (ev) => {
-      if (cancelled) return;
+    const onMsg = (ev) => {
+      if (cancelled || jobId !== currentJobId) return;
       const msg = ev.data;
-      if (msg.type === 'ready') {
-        readyWorkers++;
-        dispatchNext(worker, true);
+      if (!msg || msg.jobId !== jobId) return;
+
+      if (msg.type === 'jobReady') {
+        if (!dispatchNext(worker, true)) {
+          markWorkerDone();
+        }
       } else if (msg.type === 'batchResult') {
         testedTotal += msg.tested;
         if (msg.lastSeed) lastSeedSeen = msg.lastSeed;
@@ -514,7 +600,7 @@ function startFilterStream(apiUrl, emit, fail) {
         const now = performance.now();
         if (testedTotal >= totalCount || now - lastProgressEmit >= 80) {
           lastProgressEmit = now;
-          const elapsedMs = Math.max(1, Math.round(now - startTime));
+          const elapsedMs = Math.max(1, Math.round(now - (searchClockStart || now)));
           const speed = Math.round((testedTotal / (elapsedMs / 1000)) * 10) / 10;
           emit({
             type: 'progress',
@@ -526,35 +612,49 @@ function startFilterStream(apiUrl, emit, fail) {
             threads: workerCount
           });
         }
-        dispatchNext(worker, false);
-      } else if (msg.type === 'finished') {
-        finishIfAllDone();
+        if (!dispatchNext(worker, false)) {
+          markWorkerDone();
+        }
       } else if (msg.type === 'error') {
         console.error(`[worker #${i}] Seed worker error:`, msg.error);
-        finishIfAllDone();
+        markWorkerDone();
       }
     };
 
-    worker.onerror = (err) => {
+    const onErr = (err) => {
       console.error(`[worker #${i}] Worker runtime error:`, err && err.message ? err.message : err);
-      if (!cancelled) {
-        finishIfAllDone();
-      }
+      markWorkerDone();
     };
 
-    worker.postMessage({
-      type: 'init',
-      codexBytes: codexBytesCache,
-      dictText: dictTextCache,
-      criteriaJson,
-      tileset,
-      language
-    });
+    worker.addEventListener('message', onMsg);
+    worker.addEventListener('error', onErr);
+    listeners.push({ worker, onMsg, onErr });
+
+    slot.readyPromise
+      .then(() => {
+        if (cancelled || jobId !== currentJobId) return;
+        worker.postMessage({
+          type: 'prepareJob',
+          jobId,
+          criteriaJson,
+          tileset,
+          language
+        });
+      })
+      .catch((err) => {
+        console.error(`[worker #${i}] Failed to boot:`, err);
+        markWorkerDone();
+      });
   }
 
   return function cancel() {
     cancelled = true;
-    terminateAllWorkers();
+    if (currentJobId === jobId) {
+      currentJobId++;
+    }
+    detachAll();
+    // Workers remain warm in workerPool and silently finish their tiny current batch;
+    // their stale jobId responses are ignored so the next search starts in 0ms!
   };
 }
 
@@ -609,6 +709,7 @@ async function handleApiFetch(apiUrl, init) {
     }
 
     wasmExports.SetSettings(tileset, language);
+    syncSettingsToWorkers(tileset, language);
     await ensureTilesetLoaded(tileset);
     setTimeout(renderWebVersionPicker, 0);
 
@@ -777,6 +878,12 @@ async function bootstrap() {
         'done'
       );
     }
+
+    // Pre-warm 2 background workers after initial analyze finishes so Find/Roll starts fast
+    setTimeout(() => {
+      const hwCores = Math.max(1, navigator.hardwareConcurrency || 4);
+      prewarmWorkerPool(Math.min(2, hwCores));
+    }, 1500);
   } catch (err) {
     console.error('[Pathos WASM Bootstrap Error]', err);
     const errMsg = err && err.message ? err.message : String(err);

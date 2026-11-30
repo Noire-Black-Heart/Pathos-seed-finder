@@ -13,7 +13,10 @@
     <PublishTrimmed>true</PublishTrimmed>
     <TrimMode>partial</TrimMode>
     <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <!-- Compile PathosEngine/PathosOfficial/Core to native WASM machine code (4x-8x faster than interpreter!) -->
+    <RunAOTCompilation Condition="'$(RunAOTCompilation)' == ''">true</RunAOTCompilation>
     <WasmEnableSIMD>true</WasmEnableSIMD>
+    <WasmEnableExceptionHandling>true</WasmEnableExceptionHandling>
     <WasmFingerprintAssets>false</WasmFingerprintAssets>
     <OverrideHtmlAssetPlaceholders>false</OverrideHtmlAssetPlaceholders>
     <NoWarn>$(NoWarn);MSB3277;CS8600;CS8602;CS8604;CA1416;IL2026;IL2060;IL2062;IL2067;IL2070;IL2072;IL2075;IL2104</NoWarn>
