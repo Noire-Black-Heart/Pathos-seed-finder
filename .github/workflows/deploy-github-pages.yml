@@ -29,8 +29,8 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      - name: Install .NET wasm-tools workload
-        run: dotnet workload install wasm-tools
+      - name: Install .NET WebAssembly AOT workload (auto-matches SDK version)
+        run: dotnet workload restore PathosSeedFinder.WebWasm/PathosSeedFinder.WebWasm.csproj
 
       - name: Install innounp (optional fast unpacker, falls back to native silent extract)
         continue-on-error: true
