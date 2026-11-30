@@ -29,7 +29,10 @@ self.onmessage = async (ev) => {
         const bytes = msg.codexBytes instanceof Uint8Array
           ? msg.codexBytes
           : new Uint8Array(msg.codexBytes);
-        wasmBridge.Init(bytes, msg.dictText || '');
+        const initRes = JSON.parse(wasmBridge.Init(bytes, msg.dictText || ''));
+        if (!initRes || !initRes.ok) {
+          throw new Error((initRes && initRes.error) || 'Worker Init failed');
+        }
         initialized = true;
       }
       wasmBridge.SetSettings(msg.tileset || 'sonyvanda', msg.language || 'zh');

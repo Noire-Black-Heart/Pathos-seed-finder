@@ -21,12 +21,18 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Required by older Pathos versions (e.g. China Mainland 2026-08-06 Inv.Library.dll) -->
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+  </ItemGroup>
+
+  <ItemGroup>
     <TrimmerRootAssembly Include="PathosSyntaxTest" />
     <TrimmerRootAssembly Include="PathosEngine" />
     <TrimmerRootAssembly Include="PathosOfficial" />
     <TrimmerRootAssembly Include="PathosLibrary" />
     <TrimmerRootAssembly Include="Inv.Library" />
     <TrimmerRootAssembly Include="Microsoft.CSharp" />
+    <TrimmerRootAssembly Include="Newtonsoft.Json" />
   </ItemGroup>
 
   <ItemGroup>
@@ -44,6 +50,10 @@
     </Reference>
     <Reference Include="PathosOfficial">
       <HintPath>$(PathosDir)\PathosOfficial.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Microsoft.Bcl.Numerics" Condition="Exists('$(PathosDir)\Microsoft.Bcl.Numerics.dll')">
+      <HintPath>$(PathosDir)\Microsoft.Bcl.Numerics.dll</HintPath>
       <Private>true</Private>
     </Reference>
   </ItemGroup>

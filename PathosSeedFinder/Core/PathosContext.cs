@@ -302,8 +302,15 @@ namespace PathosSeedFinder.Core
             commitShuffleMethod = SafeGetMethod(AdventureType, "CommitShuffle", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
             reverseShuffleMethod = SafeGetMethod(AdventureType, "ReverseShuffle", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
 
-            Campaign = Activator.CreateInstance(campaignType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, new object[] { codexStream }, null)
-                ?? throw new InvalidOperationException("无法初始化 Pathos 官方战役对象 (OfficialCampaign)！");
+            try
+            {
+                Campaign = Activator.CreateInstance(campaignType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, new object[] { codexStream }, null)
+                    ?? throw new InvalidOperationException("无法初始化 Pathos 官方战役对象 (OfficialCampaign)！");
+            }
+            catch (TargetInvocationException tie) when (tie.InnerException != null)
+            {
+                throw new InvalidOperationException($"初始化 OfficialCampaign 失败: {tie.InnerException.GetType().FullName}: {tie.InnerException.Message}", tie.InnerException);
+            }
 
             try
             {

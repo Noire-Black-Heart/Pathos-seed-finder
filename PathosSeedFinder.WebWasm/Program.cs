@@ -29,13 +29,29 @@ namespace PathosSeedFinder.WebWasm
         [JSExport]
         public static string Init(byte[] codexBytes, string dictText)
         {
-            var ctx = PathosContext.InitializeInBrowser(codexBytes, dictText);
-            return JsonSerializer.Serialize(new
+            try
             {
-                ok = true,
-                gameVersion = ctx.GameVersion,
-                supportsStepped = ctx.SupportsSteppedGeneration
-            }, JsonOpt);
+                var ctx = PathosContext.InitializeInBrowser(codexBytes, dictText);
+                return JsonSerializer.Serialize(new
+                {
+                    ok = true,
+                    gameVersion = ctx.GameVersion,
+                    supportsStepped = ctx.SupportsSteppedGeneration
+                }, JsonOpt);
+            }
+            catch (Exception ex)
+            {
+                Exception root = ex;
+                while (root.InnerException != null)
+                {
+                    root = root.InnerException;
+                }
+                return JsonSerializer.Serialize(new
+                {
+                    ok = false,
+                    error = $"{ex.Message} [Root: {root.GetType().FullName}: {root.Message}]"
+                }, JsonOpt);
+            }
         }
 
         [JSExport]

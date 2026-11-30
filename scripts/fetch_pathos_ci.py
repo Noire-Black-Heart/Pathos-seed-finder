@@ -27,6 +27,10 @@ REQUIRED_DLLS = [
     "PathosEngine.dll",
     "PathosOfficial.dll",
 ]
+OPTIONAL_DLLS = [
+    "Newtonsoft.Json.dll",
+    "Microsoft.Bcl.Numerics.dll",
+]
 REQUIRED_ASSETS = [
     "Pathos.Codex",
     "Atlas.Index",
@@ -190,6 +194,12 @@ def main():
                 raise FileNotFoundError(f"Required DLL not found in extracted installer: {dll}")
             shutil.copy2(src, os.path.join(out_dir, dll))
             print(f"[{args.channel}] Copied DLL: {dll}", flush=True)
+
+        for dll in OPTIONAL_DLLS:
+            src = files.get(dll.lower())
+            if src:
+                shutil.copy2(src, os.path.join(out_dir, dll))
+                print(f"[{args.channel}] Copied optional DLL: {dll}", flush=True)
 
         for asset in REQUIRED_ASSETS:
             src = files.get(asset.lower())

@@ -6,6 +6,7 @@ const STORAGE_TILESET_KEY = 'pathos_web_tileset';
 const STORAGE_LANG_KEY = 'pathos_seed_finder_lang';
 const STORAGE_VERSION_KEY = 'pathos_web_version';
 const PENDING_SEED_KEY = 'pathos_web_pending_seed';
+const FALLBACK_NOTICE_KEY = 'pathos_web_fallback_notice';
 const ASSET_CACHE_NAME = 'pathos-seed-finder-assets-v2';
 
 const tileBlobMaps = new Map(); // tileset -> Map<lowerName, blobUrl>
@@ -740,6 +741,9 @@ async function bootstrap() {
     wasmExports = exports.PathosSeedFinder.WebWasm.WasmBridge;
 
     const initInfo = JSON.parse(wasmExports.Init(codexBytesCache, dictTextCache));
+    if (!initInfo || !initInfo.ok) {
+      throw new Error((initInfo && initInfo.error) || 'WASM Init failed');
+    }
     gameVersion = initInfo.gameVersion || 'WebAssembly';
     wasmExports.SetSettings(savedTileset, savedLang);
 
@@ -758,14 +762,39 @@ async function bootstrap() {
       ensureTileset: ensureTilesetLoaded
     });
 
-    setLoadingBanner(
-      `引擎就绪 (${formatActiveVersionLabel(true)})`,
-      `Engine ready (${formatActiveVersionLabel(true)})`,
-      'done'
-    );
+    const fallbackNotice = sessionStorage.getItem(FALLBACK_NOTICE_KEY);
+    if (fallbackNotice) {
+      sessionStorage.removeItem(FALLBACK_NOTICE_KEY);
+      setLoadingBanner(fallbackNotice, fallbackNotice, 'error');
+      setTimeout(() => {
+        const b = document.getElementById('wasm-loading-banner');
+        if (b) b.remove();
+      }, 6500);
+    } else {
+      setLoadingBanner(
+        `引擎就绪 (${formatActiveVersionLabel(true)})`,
+        `Engine ready (${formatActiveVersionLabel(true)})`,
+        'done'
+      );
+    }
   } catch (err) {
     console.error('[Pathos WASM Bootstrap Error]', err);
-    setLoadingBanner(`引擎加载失败: ${err.message}`, `Engine failed to load: ${err.message}`, 'error');
+    const errMsg = err && err.message ? err.message : String(err);
+
+    // Never trap the user on a failing non-default engine version: reset to default and reload once.
+    const defaultId = versionsManifest && versionsManifest.defaultVersion;
+    if (activeVersion && defaultId && activeVersion.id !== defaultId) {
+      localStorage.removeItem(STORAGE_VERSION_KEY);
+      const notice = isEnLang()
+        ? `Version "${activeVersion.labelEn}" failed (${errMsg}). Reverted to default version.`
+        : `「${activeVersion.labelZh}」加载失败 (${errMsg})，已自动切回默认版本。`;
+      sessionStorage.setItem(FALLBACK_NOTICE_KEY, notice);
+      setLoadingBanner(notice, notice, 'error');
+      setTimeout(() => window.location.reload(), 1200);
+      return;
+    }
+
+    setLoadingBanner(`引擎加载失败: ${errMsg}`, `Engine failed to load: ${errMsg}`, 'error');
     if (typeof window.__rejectPathosWasm === 'function') {
       window.__rejectPathosWasm(err);
     }

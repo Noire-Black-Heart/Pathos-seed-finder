@@ -46,6 +46,21 @@ namespace PathosSeedFinder
 
 
             string command = args[0].ToLowerInvariant();
+            if (command == "smoke-test")
+            {
+                string targetDir = args.Length > 1 ? args[1] : SettingsManager.Load().PathosDirectory;
+                if (!PathosContext.TryInitialize(targetDir, out string initErr))
+                {
+                    Console.Error.WriteLine($"[SMOKE-FAIL] Init failed for '{targetDir}': {initErr}");
+                    Environment.Exit(1);
+                    return;
+                }
+                var report = SeedAnalyzer.Analyze("test1234");
+                var catalog = MapService.GetCatalog("test1234");
+                Console.WriteLine($"[SMOKE-PASS] Dir='{targetDir}', Version={PathosContext.Instance!.GameVersion}, Stepped={PathosContext.Instance.SupportsSteppedGeneration}, Artifacts={report.Artifacts.Count}, Shops={report.Shops.Count}, Maps={catalog.Count}");
+                return;
+            }
+
             if (command == "verify-fast")
             {
                 var settings = SettingsManager.Load();
