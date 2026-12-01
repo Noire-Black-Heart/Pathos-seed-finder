@@ -261,6 +261,37 @@ function computeSmartDefaultThreads(cores) {
   return Math.max(1, Math.round(cores * 0.75));
 }
 
+function getDeviceConcurrencyProfile() {
+  const ua = navigator.userAgent || '';
+  const isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1);
+  const isMobileUA = Boolean(navigator.userAgentData && navigator.userAgentData.mobile)
+    || /Android|iPhone|iPad|iPod|Mobile|HarmonyOS|MicroMessenger/i.test(ua)
+    || ((navigator.maxTouchPoints || 0) > 1 && Math.min(screen.width || 1920, screen.height || 1080) <= 900);
+  const deviceMem = typeof navigator.deviceMemory === 'number' ? navigator.deviceMemory : null;
+  const isLowMemory = deviceMem !== null && deviceMem <= 4;
+  const hwCores = Math.max(1, navigator.hardwareConcurrency || 4);
+
+  if (isIOS) {
+    // iOS WebKit has tight per-tab RAM limits: default to safe 1-thread (+0 MB extra RAM),
+    // while allowing manual 2-thread selection on newer high-RAM iPhones/iPads.
+    return { isMobile: true, maxSafeCores: Math.min(2, hwCores), defaultThreads: 1, allowPrewarm: false };
+  }
+  if (isMobileUA || isLowMemory) {
+    // Android / low-RAM devices: default to 1-thread (+0 MB extra RAM), allow optional 2 threads on high-RAM phones.
+    const maxMobile = isLowMemory ? 1 : Math.min(2, hwCores);
+    return { isMobile: true, maxSafeCores: maxMobile, defaultThreads: 1, allowPrewarm: false };
+  }
+
+  // Desktop: full multi-core performance, capped at 16 workers to stay safely inside browser tab heap limits.
+  const maxDesktop = Math.min(hwCores, 16);
+  return {
+    isMobile: false,
+    maxSafeCores: maxDesktop,
+    defaultThreads: computeSmartDefaultThreads(maxDesktop),
+    allowPrewarm: true
+  };
+}
+
 function jsonResponse(obj, status = 200) {
   const body = typeof obj === 'string' ? obj : JSON.stringify(obj);
   return new Response(body, {
@@ -361,14 +392,17 @@ function adaptWebModeUI() {
     badge.textContent = 'WebWasm AOT';
   }
 
-  // Gently pre-warm workers when user switches to Find / Roll tab
+  // Gently pre-warm workers on desktop only when user switches to Find / Roll tab
   const findTabBtn = document.getElementById('tab-find-btn');
   if (findTabBtn) {
     findTabBtn.addEventListener('click', () => {
+      const profile = getDeviceConcurrencyProfile();
+      if (!profile.allowPrewarm) return;
       const threadsInput = document.getElementById('filter-threads');
-      const hwCores = Math.max(1, navigator.hardwareConcurrency || 4);
-      const count = threadsInput ? parseInt(threadsInput.value, 10) || computeSmartDefaultThreads(hwCores) : computeSmartDefaultThreads(hwCores);
-      prewarmWorkerPool(Math.min(count, hwCores));
+      const count = threadsInput ? parseInt(threadsInput.value, 10) || profile.defaultThreads : profile.defaultThreads;
+      if (count > 1) {
+        prewarmWorkerPool(Math.min(count, profile.maxSafeCores));
+      }
     });
   }
 
@@ -509,9 +543,9 @@ function startFilterStream(apiUrl, emit, fail) {
 
   const params = apiUrl.searchParams;
   const criteria = buildCriteriaFromQuery(params);
-  const hwCores = Math.max(1, navigator.hardwareConcurrency || 4);
-  const requestedThreads = parseInt(params.get('threads') || params.get('workers') || '', 10) || computeSmartDefaultThreads(hwCores);
-  const workerCount = Math.max(1, Math.min(requestedThreads, hwCores, criteria.maxSearchCount));
+  const profile = getDeviceConcurrencyProfile();
+  const requestedThreads = parseInt(params.get('threads') || params.get('workers') || '', 10) || profile.defaultThreads;
+  const workerCount = Math.max(1, Math.min(requestedThreads, profile.maxSafeCores, criteria.maxSearchCount));
 
   const startSeed = criteria.startSeedNumber !== undefined && criteria.startSeedNumber !== null
     ? criteria.startSeedNumber
@@ -523,6 +557,84 @@ function startFilterStream(apiUrl, emit, fail) {
   const language = localStorage.getItem(STORAGE_LANG_KEY) || 'zh';
 
   let cancelled = false;
+
+  // Zero-extra-RAM single-thread mode (default on mobile / iOS):
+  // Reuses the already-loaded main-thread AOT runtime instead of spawning a second ~200 MB Worker.
+  if (workerCount === 1) {
+    (async () => {
+      try {
+        wasmExports.SetSettings(tileset, language);
+        wasmExports.PrepareFilter(criteriaJson);
+
+        let testedTotal = 0;
+        let matchedTotal = 0;
+        let lastSeedSeen = '--';
+        let lastProgressEmit = 0;
+        const searchClockStart = performance.now();
+
+        for (let offset = 0; offset < totalCount; offset++) {
+          if (cancelled || jobId !== currentJobId) return;
+
+          const seedNum = (startSeed + offset) | 0;
+          const rawJson = wasmExports.TestSeedBatch(prefix, seedNum, 1);
+          const res = JSON.parse(rawJson);
+
+          testedTotal += res.tested;
+          if (res.lastSeed) lastSeedSeen = res.lastSeed;
+          if (Array.isArray(res.matches)) {
+            for (const report of res.matches) {
+              matchedTotal++;
+              emit({ type: 'match', report });
+            }
+          }
+
+          const now = performance.now();
+          if (testedTotal >= totalCount || now - lastProgressEmit >= 80) {
+            lastProgressEmit = now;
+            const elapsedMs = Math.max(1, Math.round(now - searchClockStart));
+            const speed = Math.round((testedTotal / (elapsedMs / 1000)) * 10) / 10;
+            emit({
+              type: 'progress',
+              tested: testedTotal,
+              currentSeed: lastSeedSeen,
+              matched: matchedTotal,
+              speed,
+              elapsedMs,
+              threads: 1
+            });
+          }
+
+          // Yield back to the browser event loop so progress UI & Stop button stay responsive
+          await new Promise((r) => setTimeout(r, 0));
+        }
+
+        if (cancelled || jobId !== currentJobId) return;
+        const elapsedMs = Math.max(1, Math.round(performance.now() - searchClockStart));
+        const speed = Math.round((testedTotal / (elapsedMs / 1000)) * 10) / 10;
+        emit({
+          type: 'done',
+          totalTested: testedTotal,
+          totalMatches: matchedTotal,
+          elapsedMs,
+          speed,
+          threads: 1
+        });
+      } catch (err) {
+        if (!cancelled && jobId === currentJobId) {
+          console.error('[single-thread filter] error:', err);
+          fail(err);
+        }
+      }
+    })();
+
+    return function cancel() {
+      cancelled = true;
+      if (currentJobId === jobId) {
+        currentJobId++;
+      }
+    };
+  }
+
   let nextOffset = 0;
   let testedTotal = 0;
   let matchedTotal = 0;
@@ -727,9 +839,8 @@ async function handleApiFetch(apiUrl, init) {
   }
 
   if (path === '/api/suggestions') {
-    const hwCores = Math.max(1, navigator.hardwareConcurrency || 4);
-    const defaultThreads = computeSmartDefaultThreads(hwCores);
-    const json = wasmExports.GetSuggestions(hwCores, defaultThreads);
+    const profile = getDeviceConcurrencyProfile();
+    const json = wasmExports.GetSuggestions(profile.maxSafeCores, profile.defaultThreads);
     return jsonResponse(json);
   }
 
@@ -879,11 +990,14 @@ async function bootstrap() {
       );
     }
 
-    // Pre-warm 2 background workers after initial analyze finishes so Find/Roll starts fast
-    setTimeout(() => {
-      const hwCores = Math.max(1, navigator.hardwareConcurrency || 4);
-      prewarmWorkerPool(Math.min(2, hwCores));
-    }, 1500);
+    // On desktop only, pre-warm 2 background workers after initial analyze finishes so Find/Roll starts fast.
+    // Skip pre-warming on mobile/low-RAM devices to avoid triggering browser tab OOM kills.
+    const profile = getDeviceConcurrencyProfile();
+    if (profile.allowPrewarm && profile.maxSafeCores > 1) {
+      setTimeout(() => {
+        prewarmWorkerPool(Math.min(2, profile.maxSafeCores));
+      }, 1500);
+    }
   } catch (err) {
     console.error('[Pathos WASM Bootstrap Error]', err);
     const errMsg = err && err.message ? err.message : String(err);
