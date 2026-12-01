@@ -2,59 +2,68 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![.NET](https://img.shields.io/badge/.NET-10.0-blue.svg)](https://dotnet.microsoft.com/)
-[![Platform](https://img.shields.io/badge/Platform-Windows-lightgrey.svg)]()
+[![WebAssembly AOT](https://img.shields.io/badge/WebAssembly-AOT%20%2B%20SIMD-purple.svg)](https://noire-black-heart.github.io/Pathos-seed-finder/)
+[![Platform](https://img.shields.io/badge/Platform-Web%20%7C%20Windows-brightgreen.svg)](https://noire-black-heart.github.io/Pathos-seed-finder/)
 
 <p align="center">
   <a href="README.md">简体中文</a> | <b>English</b>
 </p>
 
-A high-performance random seed analyzer, filter, and dungeon map visualizer built specifically for the classic Roguelike masterpiece ***Pathos: Nethack Codex***.
+> 🌐 **Live Web App (Zero Installation — Runs Directly in Your Browser)**:  
+> 👉 **https://noire-black-heart.github.io/Pathos-seed-finder/**  
+> *(Powered by `.NET 10 WebAssembly AOT` native machine code, featuring built-in **Official Global PC** & **Official China Mainland PC** engine switching, all 4 official tilesets including lazy-loaded chunked `Absurd`, and multi-core Web Worker seed rolling!)*
 
-Directly driven by the game's core simulation engine, executing dungeon generation entirely in-memory with sub-second analysis speeds, 100% genuine parity, and an intuitive modern Web visual interface!
+A high-performance random seed analyzer, stepped early-exit filter, and dungeon map visualizer built specifically for the classic Roguelike masterpiece ***Pathos: Nethack Codex***.
+
+Directly driven by the game's core simulation engine in memory with sub-second analysis, 100% genuine parity, and both a **zero-install WebAssembly edition** and a **native Windows desktop edition**!
 
 ---
 
 ## ✨ Key Features
 
-### 1. 🖥️ Modern WebGUI Visual Console
-- **Auto-Launching Dashboard**: Double-clicking `run.bat` boots a local web server and automatically opens the visual dashboard in your default browser.
-- **Full Dungeon Map & Tile Visualizer**:
-  - Browse and switch between all branches and floors: Main Dungeon, Minetown & Mines, Elf Kingdom, Sokoban, Medusa Lair, Lich Tower, Abyss, and more.
-  - Dynamic extraction of official `.Atlas` packages, faithfully rendering game tiles with 1:1 fidelity across official tilesets (`Sonyvanda`, `Classic`, `Absurd`, `Geoduck`).
-- **Multi-Threaded Concurrency Control**: Graphically adjust the Worker thread pool to leverage all CPU cores for high-speed batch rolling.
-- **Seamless Bilingual Support**: Complete language switching between English and Simplified Chinese.
+### 1. 🌐 Online `.NET 10 WebAssembly AOT` WebApp & Modern WebGUI
+- **Full AOT + SIMD Machine Code**: Compiles the game simulation engine directly into native WebAssembly instructions (~0.5s full 40-floor analysis), running 100% client-side with zero backend server required.
+- **Built-in Dual Official Engine Switching**: Seamlessly switch between **🌐 Official Global PC (Latest)** and **🇨🇳 Official China Mainland PC** directly from the top-right settings menu.
+- **All 4 Official Tilesets**: Instant startup with `Sonyvanda`, plus `Classic`, `Geoduck`, and chunked on-demand cached **`Absurd`** HD tiles.
+- **Full Dungeon Map & BUC Sanctity Visualizer**:
+  - Pan, zoom, hover-inspect, and toggle layers (secret doors, traps, boulders, stairs, fixtures) across Main Dungeon, Mines, Elf Kingdom, Sokoban, Medusa Lair, Lich Tower, Black Market, and Abyss.
+  - Highlights **Blessed / Cursed (BUC)** fixtures directly on the map and supports one-click jump from any artifact row straight to its floor and coordinates.
+- **Light / Dark Theme & Bilingual UI**: Seamless Dark / Daylight theme toggle (persisted) and instant English / Simplified Chinese language switching.
 
 ### 2. 🔍 Deep Seed Intelligence Analysis (Analyze)
-- 🏰 **Minetown Ecological State**: Automatically diagnoses whether Minetown is **Peaceful & Guarded** or suffered an **Orcish Massacre**, complete with guard, orc, and merchant censuses.
-- 🧝 **Elf Kingdom Political Climate**: Diagnoses the state of the Elven court (Prosperous & Peaceful vs. Invaded), locating the throne and the royal artifact.
-- 🗡️ **Precise Artifact Locator**: Catalogs all generated artifacts in the current run (bilingual names), detailing their exact branch, floor, coordinates, and storage form (loose on ground, locked in container/chest, carried by boss/monster).
-- 🏪 **Store & NPC Directory**: Comprehensive index of general stores, antique weapon outlets, second-hand armorers, holy shrines, and the Black Market, along with shopkeeper names and coordinates.
-- 🧪 **Omniscience Identification Table**: Decodes the true identities of unknown potion, scroll, and wand appearances (e.g. *purple-red potion ➜ potion of rage*), eliminating blind trial-and-error!
-- 📦 **Sokoban Grand Prize Scout**: Peeks ahead at floor 4's "Big Three" magical rewards (Bag of Holding / Amulet of Life Saving / Cloak of Deflection).
+- 🏰 **Minetown Ecological State**: Automatically diagnoses **Peaceful & Guarded** vs **Orcish Massacre** with guard, orc, and merchant censuses.
+- 🧝 **Elf Kingdom Political Climate**: Diagnoses Elven court prosperity vs invasion and locates the throne & royal artifact.
+- 🗡️ **Precise Artifact Locator**: Catalogs all generated artifacts (bilingual names), exact branch, floor, coordinates, and possession form (ground, container/chest, covered, or carried by monster).
+- 🏪 **Shop & Facility Earliest Quick-Finder**: Indexes every shop, shrine, crafting station, and Black Market with shopkeeper coordinates, keyword filtering, Main Dungeon toggle, and **earliest-floor quick-finder**.
+- 🧪 **Omniscience Identification Table**: Decodes unknown potion, scroll, wand, and ring appearances ahead of time.
+- 📦 **Sokoban Grand Prize Scout & Markdown Export**: Peeks ahead at Sokoban rewards and exports complete Markdown reports.
 
-### 3. ⚡ Ultra-Fast Multi-Criteria Seed Filtering (Filter / Roll)
-- 🎯 **Target Artifact Search**: Search by name (supports both English and Chinese, exact or fuzzy).
-- 🪜 **Depth & Region Constraints**: Restrict artifact generation to specific depths or areas (e.g. must appear on level 1 or 3).
-- 📦 **Artifact Count Threshold**: Demand runs with at least $N$ artifacts (e.g., $\ge 20$ artifacts for high-drop runs).
-- ⚔️ **Minetown Ecology Filter**: Filter seeds specifically for peaceful or orcish massacre states.
-- 🚀 **High-Throughput Rolling**: With multi-core parallelism, sweeps hundreds of full seeds per second to find god-tier setups in moments!
+### 3. ⚡ Stepped Early-Exit Seed Filtering (Filter / Roll)
+- 🚀 **Stepped On-Demand Generation (`SteppedSeedEvaluator`)**: Faithfully mirrors `NetHackMaker` / `NethackMaker` floor-by-floor PRNG across both Global and China releases, short-circuiting seeds as soon as rules are decided (**3×–10× faster**).
+- 🧩 **Flexible Must + Optional Rule Engine**: Combine artifact name/depth/branch/carried rules, minimum total artifacts, Minetown/Elf ecology, shop type & earliest floor, and Sokoban prizes.
+- 🧵 **Persistent Pre-Warmed Worker Pools**: Isolated `AssemblyLoadContext` pool on desktop and persistent pre-warmed Web Worker pool in browser for zero cold-start rerolls.
 
 ---
 
 ## 🚀 Quick Start
 
-### Method 1: One-Click Run (Recommended)
+### Method 1: Online Web App (Zero Install, Recommended)
+Open directly in any modern browser:
+> 👉 **https://noire-black-heart.github.io/Pathos-seed-finder/**
 
-Double-click **`run.bat`** in the project root:
-1. The program starts a lightweight local web service (listening on `http://127.0.0.1:5218`).
-2. **Automatically opens the visual console in your default browser**!
-3. On first run, simply enter your local *Pathos* installation path (e.g. `G:\games\Pathos` or your Steam folder) in the header bar and click save to start analyzing and rolling seeds.
+1. Boots ready-to-use with **Official Global PC (Latest)** and the `Sonyvanda` tileset.
+2. Click the top-right **⚙️ version button** to switch between **Global PC** and **China Mainland PC**, or enable **Absurd / Classic / Geoduck** tilesets.
 
 ---
 
-### Method 2: Command Line & Terminal Modes (CLI)
+### Method 2: Local Windows Desktop Edition (Max Native Throughput)
+Double-click **`run.bat`** in the project root:
+1. Starts the local web console at `http://127.0.0.1:5218` and opens it automatically in your default browser.
+2. Point the header settings to your local *Pathos* directory (e.g. `G:\games\Pathos` or your Steam folder) to unleash full native CoreCLR multi-core rolling.
 
-For command-line enthusiasts, the tool provides comprehensive interactive terminal and automated parameter options:
+---
+
+### Method 3: Command Line & Terminal Modes (CLI)
 
 #### 1. Interactive Terminal Console
 ```bash
@@ -100,15 +109,21 @@ dotnet run -- filter --min-artifacts 18 --max 200
 
 ---
 
-## 🛠️ Architecture & Building from Source
+## 🛠️ Architecture & Automated GitHub Pages Deployment
 
-- **Tech Stack**: .NET 10.0 SDK / C# 14 / HTML5 Canvas (Natively aligned with official latest .NET 10 engine runtime)
-- **Simulation Mechanism**: Dynamically attaches the game's core engine libraries (`PathosEngine.dll`, `Inv.Library.dll`, `PathosOfficial.dll`) in isolated `AssemblyLoadContext` instances to achieve 100% genuine parity with native generation logic.
-- **Custom Build**: If your Pathos installation is in a custom path, compile with MSBuild properties:
-  ```bash
-  dotnet build -p:PathosDir="D:\Your\Pathos\GamePath"
-  ```
-  *(Note: The assembly name is preserved as `PathosSyntaxTest` to satisfy internal accessibility constraints defined by the game's core engine).*
+- **Tech Stack**: `.NET 10.0 SDK` / `C# 14` / `Microsoft.NET.Sdk.WebAssembly (AOT + SIMD)` / `HTML5 Canvas`
+- **Clean Repository (Zero Proprietary Game Files in Git)**:
+  - This repository contains **no** decompiled game source code, official DLLs, or `.Atlas` / `.Codex` assets.
+  - **Desktop Build**:
+    ```bash
+    dotnet build PathosSeedFinder/PathosSeedFinder.csproj -c Release -p:PathosDir="D:\Your\Pathos\GamePath"
+    ```
+    *(Note: The assembly name is preserved as `PathosSyntaxTest` to satisfy internal accessibility constraints defined by the game's core engine).*
+  - **Local WebAssembly Multi-Version Build**:
+    ```bash
+    python scripts/build_wasm_site.py --version "global=D:\Your\Pathos\GamePath" --out dist/wwwroot
+    ```
+  - **Automated GitHub Pages CI**: [`.github/workflows/deploy-github-pages.yml`](.github/workflows/deploy-github-pages.yml) ephemerally fetches the official installers at build time, runs engine `smoke-test` verification, chunks large atlases, compiles `.NET 10 WebAssembly AOT`, and deploys automatically to GitHub Pages on every push to `main` (with optional Cloudflare Pages deployment via Secrets).
 
 ---
 
@@ -122,4 +137,4 @@ dotnet run -- filter --min-artifacts 18 --max 200
 ## 📜 License & Legal Disclaimer
 
 - This project is licensed under the [MIT License](LICENSE).
-- **Disclaimer**: *Pathos: Nethack Codex* is the intellectual property of **Callan O'Neill**. This project is an independent third-party companion tool and does not distribute any copyrighted game binaries or proprietary assets. Users must own a legitimate copy of the game.
+- **Disclaimer**: *Pathos: Nethack Codex* is the intellectual property of **Callan O'Neill**. This project is an independent third-party companion tool and does not distribute any copyrighted game binaries or proprietary assets in its source repository. Users must own a legitimate copy of the game.

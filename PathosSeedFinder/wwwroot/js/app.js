@@ -156,12 +156,27 @@ document.addEventListener('DOMContentLoaded', () => {
   const statSpeed = document.getElementById('stat-speed');
   const statCurrentSeed = document.getElementById('stat-current-seed');
 
-  // Theme Toggle
+  // Theme Toggle (persisted in localStorage)
+  const THEME_STORAGE_KEY = 'pathos_seed_finder_theme';
   const themeToggleBtn = document.getElementById('theme-toggle-btn');
-  themeToggleBtn.addEventListener('click', () => {
-    document.documentElement.classList.toggle('dark');
-    themeToggleBtn.textContent = document.documentElement.classList.contains('dark') ? '🌙' : '☀️';
-  });
+
+  function applyTheme(theme) {
+    const isDark = theme !== 'light';
+    document.documentElement.classList.toggle('dark', isDark);
+    if (themeToggleBtn) {
+      themeToggleBtn.textContent = isDark ? '🌙' : '☀️';
+    }
+  }
+
+  applyTheme(localStorage.getItem(THEME_STORAGE_KEY) || 'dark');
+
+  if (themeToggleBtn) {
+    themeToggleBtn.addEventListener('click', () => {
+      const nextTheme = document.documentElement.classList.contains('dark') ? 'light' : 'dark';
+      localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
+      applyTheme(nextTheme);
+    });
+  }
 
   // -------------------------------------------------------------
   // Settings & Pathos Directory Management
