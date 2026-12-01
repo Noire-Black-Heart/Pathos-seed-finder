@@ -492,3 +492,39 @@ html:not(.dark) .bg-sky-950 {
   background-color: #f0f9ff !important;
   border-color: #bae6fd !important;
 }
+
+/* ==========================================================================
+   Mobile & Touch Optimizations
+   ========================================================================== */
+html, body {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mobile-scroll-x {
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+}
+
+@media (max-width: 640px) {
+  /* Prevent iOS Safari from auto-zooming on input focus */
+  input[type="text"],
+  input[type="number"],
+  select {
+    font-size: 16px !important;
+  }
+
+  /* Tighter table cell padding on mobile screens */
+  table td,
+  table th {
+    padding-left: 0.5rem !important;
+    padding-right: 0.5rem !important;
+  }
+
+  /* Keep floating toast banners clear of mobile home indicator */
+  #wasm-loading-banner {
+    left: 12px !important;
+    right: 12px !important;
+    bottom: 12px !important;
+    justify-content: center;
+  }
+}

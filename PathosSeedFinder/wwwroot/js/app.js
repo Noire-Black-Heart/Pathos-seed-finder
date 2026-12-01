@@ -1569,7 +1569,7 @@ document.addEventListener('DOMContentLoaded', () => {
           <span class="text-[10px] text-brand-400 font-mono opacity-80 shrink-0">${isEn ? 'Select ↵' : '选择 ↵'}</span>
         `;
 
-        itemEl.addEventListener('mousedown', (e) => {
+        itemEl.addEventListener('pointerdown', (e) => {
           e.preventDefault();
           selectItem(item);
         });
@@ -3273,6 +3273,104 @@ document.addEventListener('DOMContentLoaded', () => {
       if (mapZoomLabel) mapZoomLabel.textContent = `${Math.round(mapScale * 100)}%`;
       renderMapCanvas();
     }, { passive: false });
+
+    // Mobile Touch Support: 1-finger pan, 2-finger pinch-to-zoom, and tap-to-inspect tile
+    let touchDragging = false;
+    let touchMoved = false;
+    let touchStartX = 0;
+    let touchStartY = 0;
+    let touchLastX = 0;
+    let touchLastY = 0;
+    let pinchStartDist = 0;
+    let pinchStartScale = 1;
+
+    function getTouchDist(t1, t2) {
+      const dx = t1.clientX - t2.clientX;
+      const dy = t1.clientY - t2.clientY;
+      return Math.hypot(dx, dy);
+    }
+
+    mapCanvas.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 1) {
+        const t = e.touches[0];
+        touchDragging = true;
+        touchMoved = false;
+        touchStartX = touchLastX = t.clientX;
+        touchStartY = touchLastY = t.clientY;
+      } else if (e.touches.length === 2) {
+        e.preventDefault();
+        touchDragging = false;
+        touchMoved = true;
+        pinchStartDist = getTouchDist(e.touches[0], e.touches[1]);
+        pinchStartScale = mapScale;
+        if (mapTooltip) mapTooltip.classList.add('hidden');
+      }
+    }, { passive: false });
+
+    mapCanvas.addEventListener('touchmove', (e) => {
+      if (e.touches.length === 1 && touchDragging) {
+        e.preventDefault();
+        const t = e.touches[0];
+        const dx = t.clientX - touchLastX;
+        const dy = t.clientY - touchLastY;
+        if (Math.hypot(t.clientX - touchStartX, t.clientY - touchStartY) > 6) {
+          touchMoved = true;
+        }
+        mapOffsetX += dx;
+        mapOffsetY += dy;
+        touchLastX = t.clientX;
+        touchLastY = t.clientY;
+        if (mapTooltip) mapTooltip.classList.add('hidden');
+        renderMapCanvas();
+      } else if (e.touches.length === 2 && pinchStartDist > 0) {
+        e.preventDefault();
+        const t1 = e.touches[0];
+        const t2 = e.touches[1];
+        const dist = getTouchDist(t1, t2);
+        const rect = mapCanvasContainer.getBoundingClientRect();
+        const midX = ((t1.clientX + t2.clientX) / 2) - rect.left;
+        const midY = ((t1.clientY + t2.clientY) / 2) - rect.top;
+
+        const newScale = Math.min(Math.max(pinchStartScale * (dist / pinchStartDist), 0.25), 5.0);
+        mapOffsetX = midX - (midX - mapOffsetX) * (newScale / mapScale);
+        mapOffsetY = midY - (midY - mapOffsetY) * (newScale / mapScale);
+        mapScale = newScale;
+
+        if (mapZoomLabel) mapZoomLabel.textContent = `${Math.round(mapScale * 100)}%`;
+        renderMapCanvas();
+      }
+    }, { passive: false });
+
+    mapCanvas.addEventListener('touchend', (e) => {
+      if (e.touches.length === 0) {
+        if (touchDragging && !touchMoved && e.changedTouches.length === 1) {
+          // Tap on a tile -> inspect its tooltip
+          const t = e.changedTouches[0];
+          const rect = mapCanvasContainer.getBoundingClientRect();
+          const tapX = t.clientX - rect.left;
+          const tapY = t.clientY - rect.top;
+          const tileX = Math.floor((tapX - mapOffsetX) / (baseTileSize * mapScale));
+          const tileY = Math.floor((tapY - mapOffsetY) / (baseTileSize * mapScale));
+
+          if (mapCoordsBadge && currentFloorData) {
+            const actualX = tileX + currentFloorData.left;
+            const actualY = tileY + currentFloorData.top;
+            mapCoordsBadge.textContent = `${I18N.isZh() ? '指针' : 'Cursor'}: (${actualX}, ${actualY})`;
+          }
+          updateTileTooltip(tileX, tileY, tapX, tapY);
+        }
+        touchDragging = false;
+        pinchStartDist = 0;
+      } else if (e.touches.length === 1) {
+        // Transition smoothly from pinch back to 1-finger pan
+        const t = e.touches[0];
+        touchDragging = true;
+        touchMoved = true;
+        touchLastX = t.clientX;
+        touchLastY = t.clientY;
+        pinchStartDist = 0;
+      }
+    });
   }
 
   // Zoom Buttons
