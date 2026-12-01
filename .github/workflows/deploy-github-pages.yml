@@ -32,10 +32,6 @@ jobs:
       - name: Install .NET WebAssembly AOT workload (auto-matches SDK version)
         run: dotnet workload restore PathosSeedFinder.WebWasm/PathosSeedFinder.WebWasm.csproj
 
-      - name: Install innounp (optional fast unpacker, falls back to native silent extract)
-        continue-on-error: true
-        run: scoop install innounp
-
       - name: Fetch Official Global PC runtime & assets (ephemeral CI build only)
         run: python scripts/fetch_pathos_ci.py --channel global --out "${{ runner.temp }}\pathos-global"
 
@@ -46,6 +42,11 @@ jobs:
         continue-on-error: true
         run: |
           python scripts/fetch_pathos_ci.py --channel china --out "${{ runner.temp }}\pathos-china"
+          if ($LASTEXITCODE -ne 0) {
+            Write-Warning "China mirror download timed out/failed; skipping china build."
+            Remove-Item -Recurse -Force "${{ runner.temp }}\pathos-china" -ErrorAction SilentlyContinue
+            exit 1
+          }
           dotnet run --project PathosSeedFinder/PathosSeedFinder.csproj -c Release --no-build -- smoke-test "${{ runner.temp }}\pathos-china"
           if ($LASTEXITCODE -ne 0) {
             Write-Warning "China channel failed smoke-test; removing pathos-china so only verified builds are published."

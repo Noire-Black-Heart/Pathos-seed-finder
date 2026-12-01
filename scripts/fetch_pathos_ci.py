@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
+import time
 from datetime import datetime, timezone
 
 OFFICIAL_SITE = "https://pathos-game.onrender.com/"
@@ -71,22 +72,80 @@ def find_installer_urls():
     return global_url, china_url
 
 
-def download_file(url, dest):
+def parse_last_modified(raw_value):
+    if not raw_value:
+        return ""
+    try:
+        dt = email.utils.parsedate_to_datetime(raw_value.strip())
+        return dt.astimezone(timezone.utc).strftime("%Y-%m-%d")
+    except Exception:
+        return raw_value.strip()
+
+
+def download_file(url, dest, retries=5):
     print(f"Downloading official Pathos installer from: {url}", flush=True)
-    req = urllib.request.Request(url, headers={"User-Agent": "PathosSeedFinder-CI/1.0"})
-    last_modified = ""
-    with urllib.request.urlopen(req, timeout=240) as resp, open(dest, "wb") as out:
-        lm = resp.headers.get("Last-Modified")
-        if lm:
-            try:
-                dt = email.utils.parsedate_to_datetime(lm)
-                last_modified = dt.astimezone(timezone.utc).strftime("%Y-%m-%d")
-            except Exception:
-                last_modified = lm
-        shutil.copyfileobj(resp, out)
-    size_mb = os.path.getsize(dest) / (1024 * 1024)
-    print(f"Downloaded {size_mb:.1f} MB to {dest} (Last-Modified: {last_modified or 'unknown'})", flush=True)
-    return last_modified
+    curl_bin = shutil.which("curl.exe") or shutil.which("curl")
+    last_err = None
+
+    for attempt in range(1, retries + 1):
+        try:
+            if curl_bin:
+                hdr_path = dest + ".headers"
+                cmd = [
+                    curl_bin,
+                    "-fSL",
+                    "--connect-timeout", "30",
+                    "--max-time", "300",
+                    "--retry", "2",
+                    "--retry-delay", "5",
+                    "-A", "PathosSeedFinder-CI/1.0",
+                    "-D", hdr_path,
+                    "-o", dest,
+                ]
+                # On even attempts, force IPv4 to bypass broken cross-region IPv6 routes
+                if attempt % 2 == 0:
+                    cmd.append("-4")
+                # Resume partial download if previous attempt dropped mid-transfer
+                if os.path.exists(dest) and os.path.getsize(dest) > 0:
+                    cmd.extend(["-C", "-"])
+                cmd.append(url)
+
+                print(f"Attempt {attempt}/{retries} via curl ({'IPv4' if attempt % 2 == 0 else 'auto'})...", flush=True)
+                subprocess.run(cmd, check=True)
+
+                last_modified = ""
+                if os.path.isfile(hdr_path):
+                    hdr_text = open(hdr_path, "r", encoding="utf-8", errors="replace").read()
+                    matches = re.findall(r"^last-modified:\s*(.+)$", hdr_text, re.IGNORECASE | re.MULTILINE)
+                    if matches:
+                        last_modified = parse_last_modified(matches[-1])
+                    try:
+                        os.remove(hdr_path)
+                    except OSError:
+                        pass
+
+                size_mb = os.path.getsize(dest) / (1024 * 1024)
+                print(f"Downloaded {size_mb:.1f} MB to {dest} (Last-Modified: {last_modified or 'unknown'})", flush=True)
+                return last_modified
+
+            # Fallback to urllib if curl is not available
+            req = urllib.request.Request(url, headers={"User-Agent": "PathosSeedFinder-CI/1.0"})
+            last_modified = ""
+            with urllib.request.urlopen(req, timeout=180) as resp, open(dest, "wb") as out:
+                last_modified = parse_last_modified(resp.headers.get("Last-Modified"))
+                shutil.copyfileobj(resp, out)
+            size_mb = os.path.getsize(dest) / (1024 * 1024)
+            print(f"Downloaded {size_mb:.1f} MB to {dest} (Last-Modified: {last_modified or 'unknown'})", flush=True)
+            return last_modified
+        except Exception as ex:
+            last_err = ex
+            print(f"Download attempt {attempt}/{retries} failed: {ex}", flush=True)
+            if attempt < retries:
+                wait_sec = attempt * 6
+                print(f"Retrying in {wait_sec}s...", flush=True)
+                time.sleep(wait_sec)
+
+    raise RuntimeError(f"Failed to download {url} after {retries} attempts: {last_err}")
 
 
 def find_innounp():
