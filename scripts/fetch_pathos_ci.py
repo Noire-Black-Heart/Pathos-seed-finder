@@ -102,6 +102,9 @@ def download_file(url, dest, retries=5):
                     "-D", hdr_path,
                     "-o", dest,
                 ]
+                # On Windows SChannel, ignore offline CRL/OCSP revocation server errors (e.g. Tencent COS)
+                if os.name == "nt":
+                    cmd.append("--ssl-revoke-best-effort")
                 # On even attempts, force IPv4 to bypass broken cross-region IPv6 routes
                 if attempt % 2 == 0:
                     cmd.append("-4")

@@ -145,6 +145,8 @@ namespace PathosSeedFinder.Core
         private PropertyInfo? structureRoomsProp;
         private PropertyInfo? roomIsolatedProp;
         private MethodInfo? roomGetFloorSquaresMethod;
+        private MethodInfo? mapAddFullAreaMethod;
+        public bool HasMapAddFullArea => mapAddFullAreaMethod != null;
 
         public static bool TryInitialize(string? path, out string error)
         {
@@ -396,6 +398,7 @@ namespace PathosSeedFinder.Core
                     structureRoomsProp = dsType?.GetProperty("Rooms", privInst);
                     roomIsolatedProp = drType?.GetProperty("Isolated", privInst);
                     roomGetFloorSquaresMethod = drType?.GetMethod("GetFloorSquares", privInst);
+                    mapAddFullAreaMethod = asmEngine.GetType("Pathos.Map")?.GetMethod("AddFullArea", privInst, null, Type.EmptyTypes, null);
 
                     if (CodexObject != null &&
                         netHackMakerCtor != null &&
@@ -458,6 +461,7 @@ namespace PathosSeedFinder.Core
         public IEnumerable GetStructureRooms(object dungeonStructure) => (IEnumerable)structureRoomsProp!.GetValue(dungeonStructure)!;
         public bool IsRoomIsolated(object dungeonRoom) => (bool)roomIsolatedProp!.GetValue(dungeonRoom)!;
         public IEnumerable GetRoomFloorSquares(object dungeonRoom) => (IEnumerable)roomGetFloorSquaresMethod!.Invoke(dungeonRoom, null)!;
+        public void TryAddFullArea(object map) => mapAddFullAreaMethod?.Invoke(map, null);
 
         public dynamic CreateSeed(string seedText)
         {

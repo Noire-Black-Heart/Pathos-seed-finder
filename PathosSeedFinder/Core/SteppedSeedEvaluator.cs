@@ -463,10 +463,10 @@ namespace PathosSeedFinder.Core
                 generator.PlacePassage(prevDownSquare, levelDownPortal, (dynamic)square2);
             }
 
-            level.Map.AddFullArea();
+            ctx.TryAddFullArea((object)level.Map);
 
             object? square3;
-            if (i == totalFloors)
+            if (i == totalFloors && ctx.HasMapAddFullArea)
             {
                 square3 = level.DownSquare;
             }
